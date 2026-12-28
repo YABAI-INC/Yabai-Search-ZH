@@ -9314,9 +9314,10 @@ def _search_core(
             candidates = _headword_candidate_ids(headword_forms)
         if candidates is not None:
             if candidates:
-                holes = ",".join("?" * len(candidates))
-                headword_clause += f" AND id IN ({holes})"
-                headword_params += [str(value) for value in sorted(candidates)]
+                # One JSON parameter, not one per id: a common character (大) has more candidates than
+                # SQLite's usual limit of 32,766 bound variables.
+                headword_clause += " AND id IN (SELECT value FROM json_each(?))"
+                headword_params.append(json.dumps(sorted(candidates)))
             else:
                 headword_clause += " AND 0"
         headword_sql = (
