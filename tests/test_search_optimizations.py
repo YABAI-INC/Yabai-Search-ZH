@@ -222,19 +222,23 @@ def test_headword_search_works_with_more_candidates_than_sql_variables(monkeypat
     import sqlite3
 
     real_connect = db.connect
-    limits = []
+    limited = {}
 
     def small_limit():
         connection = real_connect()
-        connection.setlimit(sqlite3.SQLITE_LIMIT_VARIABLE_NUMBER, 200)  # builds differ: make every one strict
-        limits.append(connection)
+        old = connection.setlimit(sqlite3.SQLITE_LIMIT_VARIABLE_NUMBER, 200)  # builds differ: make every one strict
+        limited.setdefault(connection, old)
         return connection
 
     expected, _ = db.search("学习", 25, part="primary")
     monkeypatch.setattr(db, "connect", small_limit)
     assert len(db._headword_candidate_ids(["学习"])) > 200
-    found, _ = db.search("学习", 25, part="primary")
-    assert limits
+    try:
+        found, _ = db.search("学习", 25, part="primary")
+    finally:  # the connections are pooled: later tests use them too
+        for connection, old in limited.items():
+            connection.setlimit(sqlite3.SQLITE_LIMIT_VARIABLE_NUMBER, old)
+    assert limited
     assert [entry["simplified"] for entry in found] == [entry["simplified"] for entry in expected]
     assert found[0]["simplified"] == "学习"
 

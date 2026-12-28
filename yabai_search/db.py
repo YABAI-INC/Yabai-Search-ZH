@@ -594,6 +594,13 @@ def _chunks(values: list[str], size: int | None = None):
     for start in range(0, len(values), size):
         yield values[start : start + size]
 
+
+def _numbered_holes(count: int) -> str:
+    """?1,?2,... for one IN (...) list. SQL that repeats the list still binds each value once, so a long word list
+    stays under SQLite's limit of 32,766 variables."""
+    return ",".join(f"?{number}" for number in range(1, count + 1))
+
+
 # Which dictionaries contain a headword - drives the source chips, the
 # per-dictionary definitions and the classifiers shown under a result. Each dict:
 #   label      display name (chip / definition header)
@@ -2591,15 +2598,14 @@ def _attach_sources(entries: list[dict]) -> list[dict]:
         entry["sources"] = []
     if not words:
         return entries
-    placeholders = ",".join("?" * len(words))
+    placeholders = _numbered_holes(len(words))
     for source in _SOURCE_QUERIES:
         if not _source_present(source):
             continue
         connection = _connect(source["database"])
         try:
             rows = connection.execute(
-                (source.get("heads_sql") or source["sql"]).format(ph=placeholders),
-                tuple(words) * (source.get("heads_repeat", source["repeat"]) if source.get("heads_sql") else source["repeat"]),
+                (source.get("heads_sql") or source["sql"]).format(ph=placeholders), tuple(words)
             ).fetchall()
         finally:
             connection.close()
@@ -2685,14 +2691,14 @@ def _attach_hsk(entries: list[dict]) -> list[dict]:
         return entries
     if not words or not HSK_DB_PATH.exists():
         return entries
-    placeholders = ",".join("?" * len(words))
+    placeholders = _numbered_holes(len(words))
     connection = _connect(HSK_DB_PATH)
     try:
         rows = connection.execute(
             "SELECT simplified, traditional, new_level, newest_level "
             f"FROM hsk WHERE simplified IN ({placeholders}) "
             f"OR traditional IN ({placeholders})",
-            tuple(words) * 2,
+            tuple(words),
         ).fetchall()
     finally:
         connection.close()
@@ -2732,7 +2738,7 @@ def _classifier_readings(forms: set[str]) -> dict[str, str]:
     if not forms:
         return {}
     values = sorted(forms)
-    placeholders = ",".join("?" * len(values))
+    placeholders = _numbered_holes(len(values))
     query = (
         "SELECT simplified, traditional, pinyin, english FROM entries "
         f"WHERE simplified IN ({placeholders}) OR traditional IN ({placeholders}) "
@@ -2745,7 +2751,7 @@ def _classifier_readings(forms: set[str]) -> dict[str, str]:
     )
     connection = connect()
     try:
-        rows = connection.execute(query, tuple(values) * 2).fetchall()
+        rows = connection.execute(query, tuple(values)).fetchall()
     finally:
         connection.close()
     readings: dict[str, str] = {}
@@ -3237,7 +3243,7 @@ def _attach_definitions(entries: list[dict]) -> list[dict]:
         entry["definitions"] = []
     if not words:
         return entries
-    placeholders = ",".join("?" * len(words))
+    placeholders = _numbered_holes(len(words))
     params = tuple(words)
 
     # Fetch every source's senses and classifiers once for the result set, plus
@@ -3258,7 +3264,7 @@ def _attach_definitions(entries: list[dict]) -> list[dict]:
         connection = _connect(source["database"])
         try:
             for row in connection.execute(
-                source["sense_sql"].format(ph=placeholders), params * source.get("sense_repeat", 1)
+                source["sense_sql"].format(ph=placeholders), params
             ):
                 word, text = row[0], row[2]
                 reading = row[3] if len(row) > 3 else ""  # CEDICT only
