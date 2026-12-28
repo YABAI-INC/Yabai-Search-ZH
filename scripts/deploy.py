@@ -77,7 +77,7 @@ def main() -> int:
     try:
         os.nice(int(os.environ.get("YABAI_DEPLOY_NICE", "19")))
         subprocess.run(["ionice", "-c3", "-p", str(os.getpid())], capture_output=True)
-    except (OSError, ValueError, FileNotFoundError):
+    except (OSError, ValueError, AttributeError):  # AttributeError: Windows has no os.nice
         pass
 
     from envsetup import ensure_project_environment  # noqa: PLC0415
