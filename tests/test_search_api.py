@@ -1117,3 +1117,12 @@ def test_taiwan_readings_are_columns_of_the_search_table():
     assert db._entries_have_taiwan()
     assert db._reading_columns(True)["toneless"] == "tw_toneless"
     assert db._reading_columns(False)["toneless"] == "pinyin_toneless"
+
+
+@pytest.mark.parametrize("part", ["all", "primary"])
+def test_a_nul_character_in_the_query_is_ignored(client, part):
+    alone = client.get("/api/search", params={"q": "\0", "part": part})
+    assert alone.status_code == 200
+    inside = client.get("/api/search", params={"q": "hou\0se", "part": part}).json()
+    plain = client.get("/api/search", params={"q": "house", "part": part}).json()
+    assert inside["results"] and inside["results"] == plain["results"]

@@ -1028,7 +1028,8 @@ def api_search(
     """
     # Normalize CJK punctuation once, so every tier (exact, prefix, wildcard,
     # definitions) matches the same spelling of the query.
-    q = db.normalize_cjk_punct(q)
+    # SQLite's full-text index cannot take a NUL character ("unterminated string"); it is never part of a word.
+    q = db.normalize_cjk_punct(q.replace("\0", ""))
     pd.mark("handler_start")
     db.start_log()  # capture the SQL this search runs (for data/search.log)
     started = time.perf_counter()
