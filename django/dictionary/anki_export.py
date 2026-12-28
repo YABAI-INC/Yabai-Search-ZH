@@ -27,6 +27,9 @@ from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_POST
 
 MAX_CARDS = 20_000
+# Django's own limit for a body (2.5 MB) is about 4,000 cards with ordinary definitions. This view reads the body
+# itself with a larger limit, so every other endpoint keeps the small one. It leaves about 3 KB per card.
+MAX_BODY_BYTES = 64 * 1024 * 1024
 FIELDS = ["Simplified", "Traditional", "Pinyin", "Definition"]
 FRONT = '<div class="word">{{Simplified}}</div>'
 BACK = (
@@ -138,8 +141,11 @@ def build_apkg(name: str, cards: list[dict]) -> bytes:
 @csrf_exempt  # changes nothing on the server: it only turns the posted cards into a file
 @require_POST
 def apkg(request):
+    raw = request.read(MAX_BODY_BYTES + 1)
+    if len(raw) > MAX_BODY_BYTES:
+        return HttpResponse("The word list is too large to export.", status=413, content_type="text/plain")
     try:
-        data = json.loads(request.body.decode("utf-8"))
+        data = json.loads(raw.decode("utf-8"))
     except (UnicodeDecodeError, json.JSONDecodeError):
         return HttpResponseBadRequest("Send JSON.")
     if not isinstance(data, dict) or not isinstance(data.get("cards"), list):

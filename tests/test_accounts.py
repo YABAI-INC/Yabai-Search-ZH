@@ -265,6 +265,37 @@ def test_word_list_apkg_is_an_anki_package_with_one_note_per_word(web):
     assert web.post("/api/wordlist/apkg", "nope", content_type="application/json").status_code == 400
 
 
+def test_word_list_apkg_accepts_the_promised_number_of_cards(web):
+    """20,000 cards are far over Django's default 2.5 MB body limit."""
+    import io
+    import sqlite3
+    import zipfile
+
+    from dictionary import anki_export
+
+    cards = [
+        {"simplified": f"字{i}", "traditional": "", "pinyin": "zì", "definition": "d" * 500}
+        for i in range(anki_export.MAX_CARDS)
+    ]
+    body = json.dumps({"name": "Big", "cards": cards})
+    assert len(body) > 10_000_000
+    response = web.post("/api/wordlist/apkg", body, content_type="application/json")
+    assert response.status_code == 200
+    connection = sqlite3.connect(":memory:")
+    connection.deserialize(zipfile.ZipFile(io.BytesIO(response.content)).read("collection.anki2"))
+    assert connection.execute("SELECT COUNT(*) FROM notes").fetchone()[0] == anki_export.MAX_CARDS
+    connection.close()
+
+
+def test_word_list_apkg_refuses_a_body_over_its_limit(web, monkeypatch):
+    from dictionary import anki_export
+
+    monkeypatch.setattr(anki_export, "MAX_BODY_BYTES", 50)
+    exact = json.dumps({"name": "x", "cards": []}).ljust(50)
+    assert web.post("/api/wordlist/apkg", exact, content_type="application/json").status_code == 200
+    assert web.post("/api/wordlist/apkg", exact + " ", content_type="application/json").status_code == 413
+
+
 def test_redirect_uri_uses_the_public_origin_behind_the_worker(web, google, monkeypatch):
     from urllib.parse import parse_qs, urlparse
 
