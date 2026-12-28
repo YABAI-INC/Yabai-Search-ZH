@@ -26,6 +26,7 @@ export function config(env = {}) {
     failingProbeMs: num(env.FAILING_PROBE_MS, 10000), // ... while the writer is failing
     hedgeMs: num(env.HEDGE_MS, 800), // read hedging delay
     writeTimeoutMs: num(env.WRITE_TIMEOUT_MS, 15000),
+    authTimeoutMs: num(env.AUTH_TIMEOUT_MS, 20000), // longer than the app's 15 s limit for Google's answer
   };
 }
 
