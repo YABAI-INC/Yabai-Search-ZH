@@ -172,15 +172,6 @@ def _index_page(request, q="", page="", lang=SETTINGS["lang"], word_query="", ex
     if google:
         account_name = google["name"] or google["email"]
         get_token(request)  # the csrftoken cookie, for the Log out form
-    # Retired with the password accounts (accounts/urls.py): the account's saved settings and word lists.
-    # account_data = None
-    # if request.user.is_authenticated:
-    #     account_name = request.user.get_username()
-    #     get_token(request)
-    #     from accounts.models import UserSettings
-    #
-    #     record = UserSettings.objects.filter(user=request.user).first()
-    #     account_data = record.data if record else {}
     context = {
         "asset_version": services.asset_version(),
         "static": services.static_paths(),
