@@ -7,6 +7,7 @@ cannot touch real data. `python tests/test_taiwan_prefill.py` or pytest.
 from __future__ import annotations
 
 import importlib
+import os
 import shutil
 import sqlite3
 import subprocess
@@ -134,6 +135,23 @@ def load(project: Path):
     return importlib.import_module("yabai_search.db"), saved
 
 
+def close_connections(db) -> None:
+    """Really close the pooled connections: Windows cannot rename or delete an open file."""
+    connections = getattr(db._connection_local, "connections", {})
+    for connection in connections.values():
+        sqlite3.Connection.close(connection)
+    connections.clear()
+
+
+def builder_env() -> dict[str, str]:
+    """A clean environment with the opencc stub. Windows needs SYSTEMROOT to start Python's sockets, and UTF-8
+    mode for the builder to print Chinese."""
+    env = {"PYTHONPATH": str(Path(__file__).parent / "_stubs"), "PYTHONUTF8": "1"}
+    if "SYSTEMROOT" in os.environ:
+        env["SYSTEMROOT"] = os.environ["SYSTEMROOT"]
+    return env
+
+
 def test_prefill() -> None:
     _stub_opencc()
     with tempfile.TemporaryDirectory() as tmp:
@@ -141,8 +159,8 @@ def test_prefill() -> None:
         result = subprocess.run(
             [sys.executable, str(project / "scripts" / "generate-indexes-optimizations" / "build_taiwan_readings.py")],
             capture_output=True,
-            text=True,
-            env={"PYTHONPATH": str(Path(__file__).parent / "_stubs")},
+            encoding="utf-8",
+            env=builder_env(),
         )
         assert result.returncode == 0, result.stdout + result.stderr
         out = sqlite3.connect(project / "data" / "generated-indexes-optimizations" / "taiwan_readings.sqlite")
@@ -215,6 +233,7 @@ def test_prefill() -> None:
         conn.commit()
         conn.close()
         assert db.taiwan_table_status() == "stale"
+        close_connections(db)
         for name in [m for m in sys.modules if m.startswith("yabai_search") or m == "opencc"]:
             del sys.modules[name]
         if "_real_opencc" in sys.modules:

@@ -237,10 +237,9 @@ def test_google_logout_removes_the_cookie(google):
 # --- Word list export ---------------------------------------------------------------------------------------------
 
 
-def test_word_list_apkg_is_an_anki_package_with_one_note_per_word(web):
+def test_word_list_apkg_is_an_anki_package_with_one_note_per_word(web, tmp_path):
     import io
     import sqlite3
-    import tempfile
     import zipfile
 
     cards = [
@@ -252,14 +251,12 @@ def test_word_list_apkg_is_an_anki_package_with_one_note_per_word(web):
     assert response.status_code == 200 and "HSK%201.apkg" in response["Content-Disposition"]
     archive = zipfile.ZipFile(io.BytesIO(response.content))
     assert sorted(archive.namelist()) == ["collection.anki2", "media"]
-    with tempfile.NamedTemporaryFile(suffix=".anki2") as handle:
-        handle.write(archive.read("collection.anki2"))
-        handle.flush()
-        connection = sqlite3.connect(handle.name)
-        notes = [row[0].split("\x1f") for row in connection.execute("SELECT flds FROM notes ORDER BY id")]
-        decks = json.loads(connection.execute("SELECT decks FROM col").fetchone()[0])
-        assert connection.execute("SELECT COUNT(*) FROM cards").fetchone()[0] == 2
-        connection.close()
+    # A plain file: Windows cannot open a NamedTemporaryFile a second time while it is open.
+    connection = sqlite3.connect(archive.extract("collection.anki2", tmp_path))
+    notes = [row[0].split("\x1f") for row in connection.execute("SELECT flds FROM notes ORDER BY id")]
+    decks = json.loads(connection.execute("SELECT decks FROM col").fetchone()[0])
+    assert connection.execute("SELECT COUNT(*) FROM cards").fetchone()[0] == 2
+    connection.close()
     assert sorted(note[0] for note in notes) == ["中国", "学习"] and any(n[3].startswith("<b>CC") for n in notes)
     assert "HSK 1" in {deck["name"] for deck in decks.values()}
     assert web.post("/api/wordlist/apkg", "nope", content_type="application/json").status_code == 400
