@@ -1,7 +1,7 @@
 """Ranked result lists kept on disk, so a heavy search is computed once, not once per restart.
 
 A new query fetches, decorates and ranks its whole result list (thousands of rows for a single
-character or a pinyin syllable): a fraction of a second on the laptop, 4 to 10 seconds on a tablet.
+character or a pinyin syllable): a fraction of a second on the main host, 4 to 10 seconds on a tablet.
 The list for one cache key never changes (the key holds the data and code version), so it is stored
 compressed and read back in a few milliseconds.
 

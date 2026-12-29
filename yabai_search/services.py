@@ -56,7 +56,7 @@ _STATIC_DIR = BASE / "static"
 
 
 def served_by() -> str:
-    """Which copy answers: laptop, tablet or dev, set by deploy/run.sh.
+    """Which copy answers: main, tablet or dev, set by deploy/run.sh.
 
     Used by the X-Served-By header, the hamburger menu and the search log, so
     the fallback name lives here instead of being repeated at each call site.
@@ -1028,7 +1028,8 @@ def api_search(
     """
     # Normalize CJK punctuation once, so every tier (exact, prefix, wildcard,
     # definitions) matches the same spelling of the query.
-    q = db.normalize_cjk_punct(q)
+    # SQLite's full-text index cannot take a NUL character ("unterminated string"); it is never part of a word.
+    q = db.normalize_cjk_punct(q.replace("\0", ""))
     pd.mark("handler_start")
     db.start_log()  # capture the SQL this search runs (for data/search.log)
     started = time.perf_counter()

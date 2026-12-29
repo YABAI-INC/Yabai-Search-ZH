@@ -6,6 +6,7 @@ import json
 import sqlite3
 import sys
 import zlib
+from contextlib import closing
 from pathlib import Path
 
 import pytest
@@ -88,7 +89,8 @@ def test_rebuilding_merged_database_preserves_base_and_clean_rows(base, tmp_path
         db.execute("CREATE TABLE senses (word TEXT, position INTEGER, text TEXT)")
         db.execute("INSERT INTO senses(rowid, word, position, text) VALUES (123, '旧', 1, '以前の定義')")
     conv.build(base, clean, csv, quiet=True)
-    with sqlite3.connect(clean) as db:
+    # closing(): "with connection" only commits, and Windows cannot replace a file that is still open.
+    with closing(sqlite3.connect(clean)) as db:
         expected = db.execute("SELECT * FROM senses_text ORDER BY word, position").fetchall()
 
     conv.build(clean, clean, csv, quiet=True)

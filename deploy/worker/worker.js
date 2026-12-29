@@ -3,7 +3,7 @@
 // Reads (search, convert, login, ...) go to the visitor's "local host": the
 // fastest host for them, remembered in the yabai_local cookie. If it fails or is
 // slow, the next hosts are tried (hedging: a backup request is sent early instead
-// of waiting for a failure; GET and HEAD only, so nothing runs twice).
+// of waiting for a failure; GET and HEAD only, and not /auth/, so nothing runs twice).
 //
 // Writes (signup, settings, admin) go ONLY to the global writer chosen by the
 // Coordinator (coordinator.js). They carry X-Yabai-Writer and X-Yabai-Writer-Epoch
@@ -127,6 +127,8 @@ function readOrder(request, cfg, state) {
 
 async function read(request, env, cfg, body) {
   const safe = request.method === "GET" || request.method === "HEAD";
+  // Google's sign-in code works once, so a second host must not be asked while the first is still using it.
+  const oneAtATime = !safe || new URL(request.url).pathname.startsWith("/auth/");
   const order = readOrder(request, cfg, await readState(env));
   const ctrls = Object.fromEntries(order.map((n) => [n, new AbortController()]));
 
@@ -147,10 +149,12 @@ async function read(request, env, cfg, body) {
   }
 
   let winner;
-  if (!safe) {
-    // No hedging for POST and friends: the next host only if this one was unreachable.
+  if (oneAtATime) {
+    // No hedging: the next host only once this one has failed (a POST: only if it was unreachable). A sign-in
+    // GET also gives up on a host that hangs.
     for (const name of order) {
-      try { winner = await attempt(name); break; } catch { /* try the next host */ }
+      const timer = safe ? setTimeout(() => ctrls[name].abort(), cfg.authTimeoutMs) : null;
+      try { winner = await attempt(name); break; } catch { /* try the next host */ } finally { clearTimeout(timer); }
     }
     if (!winner) return unavailable("No server is reachable. Try again shortly.");
   } else {

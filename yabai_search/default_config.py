@@ -8,7 +8,7 @@ Python caches it, so the values are read from memory at runtime - no per-request
 
 # default dictionaries for each language code
 DEFAULTS: dict[str, list[str]] = {
-    "EN": ["cedict", "wiktionary", "unihan"],
+    "EN": ["cedict", "wiktionary", "unihan", "en_ai"],
     "ZH": ["zhwiktionary", "baidu"],
     "TW": ["moe", "moe_revised"],
     "JP": ["jpwiktionary", "ja_ai"],

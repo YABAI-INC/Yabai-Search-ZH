@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 # Keep this machine's Cloudflare tunnel connector running.
 #
-# Usage: deploy/tunnel.sh <role>      role = laptop | tablet | dev
+# Usage: deploy/tunnel.sh <role>      role = main | tablet | dev
 # Reads deploy/cloudflared/<role>.yml (fill in its tunnel ID first).
 set -u
 
-ROLE="${1:?usage: tunnel.sh laptop|tablet|dev}"
+ROLE="${1:?usage: tunnel.sh main|tablet|dev}"
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
 

@@ -18,6 +18,7 @@ import os
 import re
 import threading
 import time
+import uuid
 from collections import defaultdict, deque
 from functools import wraps
 
@@ -30,6 +31,7 @@ from django.http import (
 )
 from django.middleware.csrf import get_token
 from django.shortcuts import render
+from django.urls import reverse
 from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_POST, require_safe
 
@@ -105,12 +107,15 @@ def _is_staff(user) -> bool:
 
 
 def staff_required(view):
-    """Anonymous visitors go to the login page; other accounts see a 404."""
+    """Anonymous visitors go to the admin login; other accounts see a 404.
+
+    Not LOGIN_URL: that page is Sign in with Google, which never makes a staff session.
+    """
 
     @wraps(view)
     def wrapper(request, *args, **kwargs):
         if not request.user.is_authenticated:
-            return redirect_to_login(request.get_full_path())
+            return redirect_to_login(request.get_full_path(), login_url=reverse("admin:login"))
         if not _is_staff(request.user):
             raise Http404
         return view(request, *args, **kwargs)
@@ -269,14 +274,26 @@ def reports_page(request):
 @require_POST  # CSRF-protected: the form in reports.html carries the token
 @staff_required
 def delete_report(request):
-    """Delete one stored report (staff only)."""
+    """Delete one stored report (staff only), by its id; a report from before ids, by its time."""
+    report_id = request.GET.get("id")
     received_at = request.GET.get("received_at")
-    if received_at is None:
-        return _invalid("received_at", "Field required")
-    if _REPORTS_PATH.exists():
+    if not report_id and received_at is None:
+        return _invalid("id", "Field required")
+
+    def is_target(record) -> bool:
+        if not isinstance(record, dict):
+            return False
+        if report_id:
+            return record.get("id") == report_id
+        return "id" not in record and record.get("received_at") == received_at
+
+    # The lock keeps a report that arrives now from being lost between the read and the write.
+    with _reports_file_lock:
         try:
             kept = []
-            for line in _REPORTS_PATH.read_text(encoding="utf-8").splitlines():
+            # split("\n"), not splitlines(): a report's text may hold U+2028, which is not a line end in this file.
+            lines = _REPORTS_PATH.read_text(encoding="utf-8").split("\n") if _REPORTS_PATH.exists() else []
+            for line in lines:
                 line = line.strip()
                 if not line:
                     continue
@@ -285,12 +302,14 @@ def delete_report(request):
                 except json.JSONDecodeError:
                     kept.append(line)
                     continue
-                if record.get("received_at") == received_at:
+                if is_target(record):
                     continue
                 kept.append(line)
-            _REPORTS_PATH.write_text(
-                "".join(line + "\n" for line in kept), encoding="utf-8"
-            )
+            if lines:
+                # Written beside the file and swapped in, so a crash cannot leave half the reports.
+                temp = _REPORTS_PATH.with_name(_REPORTS_PATH.name + ".tmp")
+                temp.write_text("".join(line + "\n" for line in kept), encoding="utf-8")
+                os.replace(temp, _REPORTS_PATH)
         except OSError:
             return _json({"detail": "Could not delete the report."}, status=500)
     response = HttpResponse(status=303)
@@ -506,6 +525,7 @@ _REPORT_LIMIT = 10
 _REPORT_WINDOW = 600  # seconds
 _report_hits: dict[str, deque] = defaultdict(deque)
 _report_lock = threading.Lock()
+_reports_file_lock = threading.Lock()  # adding and deleting reports (one gunicorn process, see deploy/run.sh)
 
 
 def _report_allowed(address: str) -> bool:
@@ -518,7 +538,8 @@ def _report_allowed(address: str) -> bool:
             return False
         hits.append(now)
         if len(_report_hits) > 5000:  # keep the table bounded
-            for key in [k for k, v in _report_hits.items() if not v][:1000]:
+            # Newest report too old to count: the address starts afresh anyway.
+            for key in [k for k, v in _report_hits.items() if not v or now - v[-1] > _REPORT_WINDOW]:
                 del _report_hits[key]
         return True
 
@@ -551,6 +572,7 @@ def api_report(request):
     if not isinstance(settings_value, dict):
         return _invalid("settings", "Input should be a valid dictionary", "body")
     record = {
+        "id": uuid.uuid4().hex,
         "received_at": time.strftime("%Y-%m-%d %H:%M:%S"),
         "kind": fields["kind"][:80],
         "word": fields["word"][:200],
@@ -562,7 +584,7 @@ def api_report(request):
     }
     try:
         _REPORTS_PATH.parent.mkdir(parents=True, exist_ok=True)
-        with _REPORTS_PATH.open("a", encoding="utf-8") as handle:
+        with _reports_file_lock, _REPORTS_PATH.open("a", encoding="utf-8") as handle:
             handle.write(json.dumps(record, ensure_ascii=False) + "\n")
     except OSError:
         return _json({"detail": "Could not save the report."}, status=500)

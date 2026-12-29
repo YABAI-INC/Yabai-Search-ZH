@@ -65,9 +65,9 @@ SECRET = "s" * 32
 @pytest.fixture
 def pair(tmp_path):
     """Two machines, each with its own database and a peer server on loopback."""
-    ports = {"laptop": free_port(), "tablet": free_port()}
+    ports = {"main": free_port(), "tablet": free_port()}
     cfgs, servers = {}, []
-    for node, other in (("laptop", "tablet"), ("tablet", "laptop")):
+    for node, other in (("main", "tablet"), ("tablet", "main")):
         d = tmp_path / node
         d.mkdir()
         cfgs[node] = r.Config(
@@ -101,33 +101,33 @@ def stop(srv, servers):
 
 
 def test_triggers_count_only_local_writes(tmp_path):
-    db = make_db(tmp_path / "a.sqlite3", "laptop")
-    assert vec(db) == {"laptop": 0}
+    db = make_db(tmp_path / "a.sqlite3", "main")
+    assert vec(db) == {"main": 0}
     write_user(db, "alice")  # insert user + insert settings
-    assert vec(db) == {"laptop": 2}
+    assert vec(db) == {"main": 2}
     conn = sqlite3.connect(db)
     conn.execute("UPDATE auth_user SET is_staff = 1")
     conn.execute("DELETE FROM django_session")  # no rows: no trigger fires
     conn.commit()
     conn.close()
-    assert vec(db) == {"laptop": 3}
+    assert vec(db) == {"main": 3}
 
 
 def test_setup_is_idempotent_and_covers_new_tables(tmp_path):
-    db = make_db(tmp_path / "a.sqlite3", "laptop")
+    db = make_db(tmp_path / "a.sqlite3", "main")
     conn = sqlite3.connect(db)
     conn.execute("CREATE TABLE later (x)")
     conn.commit()
     conn.close()
-    r.setup(db, "laptop")
-    r.setup(db, "laptop")
+    r.setup(db, "main")
+    r.setup(db, "main")
     conn = sqlite3.connect(db)
     conn.execute("INSERT INTO later VALUES (1)")
     conn.commit()
     names = [x[0] for x in conn.execute("SELECT name FROM sqlite_master WHERE type='trigger'")]
     conn.close()
     assert len(names) == len(set(names)) == 3 * 5
-    assert vec(db) == {"laptop": 1}
+    assert vec(db) == {"main": 1}
 
 
 # --- deciding -------------------------------------------------------------------
@@ -153,17 +153,17 @@ def _st(v, migs=()):
 
 
 def test_decide_never_installs_a_stale_peer():
-    assert r.decide(_st({"laptop": 9}), _st({"laptop": 4}), "tablet", "laptop", "laptop") == "keep"
+    assert r.decide(_st({"main": 9}), _st({"main": 4}), "tablet", "main", "main") == "keep"
 
 
 def test_decide_conflict_more_writes_wins_then_priority():
-    laptop, tablet = _st({"laptop": 7}), _st({"laptop": 5, "tablet": 4})
-    # tablet has 9 writes vs laptop 7: tablet wins from both points of view
-    assert r.decide(laptop, tablet, "laptop", "tablet", "laptop") == "install_conflict"
-    assert r.decide(tablet, laptop, "tablet", "laptop", "laptop") == "keep"
-    tie_l, tie_t = _st({"laptop": 6}), _st({"tablet": 6})
-    assert r.decide(tie_l, tie_t, "laptop", "tablet", "laptop") == "keep"
-    assert r.decide(tie_t, tie_l, "tablet", "laptop", "laptop") == "install_conflict"
+    main, tablet = _st({"main": 7}), _st({"main": 5, "tablet": 4})
+    # tablet has 9 writes vs main 7: tablet wins from both points of view
+    assert r.decide(main, tablet, "main", "tablet", "main") == "install_conflict"
+    assert r.decide(tablet, main, "tablet", "main", "main") == "keep"
+    tie_l, tie_t = _st({"main": 6}), _st({"tablet": 6})
+    assert r.decide(tie_l, tie_t, "main", "tablet", "main") == "keep"
+    assert r.decide(tie_t, tie_l, "tablet", "main", "main") == "install_conflict"
 
 
 def test_schema_rules():
@@ -180,20 +180,20 @@ def test_schema_rules():
 
 def test_catch_up_installs_newer_peer_and_rebuilds_triggers(pair):
     cfgs, servers, _ = pair
-    lap, tab = cfgs["laptop"], cfgs["tablet"]
-    make_db(lap.db_path, "laptop")
+    lap, tab = cfgs["main"], cfgs["tablet"]
+    make_db(lap.db_path, "main")
     make_db(tab.db_path, "tablet")
-    write_user(tab.db_path, "bob")  # the tablet took a signup while the laptop was away
-    # (laptop's vector knows nothing of tablet writes, and tablet knows no laptop writes)
+    write_user(tab.db_path, "bob")  # the tablet took a signup while the main host was away
+    # (main's vector knows nothing of tablet writes, and tablet knows no main writes)
     start(tab, servers)
-    # Equalise history first: the laptop is a copy of the tablet from before the outage
+    # Equalise history first: the main host is a copy of the tablet from before the outage
     assert r.sync_once(lap, live=False).startswith("installed")
     assert users(lap.db_path) == ["bob"]
     assert r.compare(vec(lap.db_path), vec(tab.db_path)) == "equal"
-    # Triggers now count for the LAPTOP, not the tablet that the snapshot came from.
+    # Triggers now count for the MAIN, not the tablet that the snapshot came from.
     write_user(lap.db_path, "carol")
     v = vec(lap.db_path)
-    assert v["tablet"] == vec(tab.db_path)["tablet"] and v["laptop"] == 2
+    assert v["tablet"] == vec(tab.db_path)["tablet"] and v["main"] == 2
     # sqlite_sequence came along: the next id is not reused.
     conn = sqlite3.connect(lap.db_path)
     ids = [x[0] for x in conn.execute("SELECT id FROM auth_user ORDER BY id")]
@@ -203,8 +203,8 @@ def test_catch_up_installs_newer_peer_and_rebuilds_triggers(pair):
 
 def test_stale_peer_is_never_installed(pair):
     cfgs, servers, _ = pair
-    lap, tab = cfgs["laptop"], cfgs["tablet"]
-    make_db(lap.db_path, "laptop")
+    lap, tab = cfgs["main"], cfgs["tablet"]
+    make_db(lap.db_path, "main")
     write_user(lap.db_path, "newer")
     make_db(tab.db_path, "tablet")
     start(tab, servers)
@@ -212,25 +212,25 @@ def test_stale_peer_is_never_installed(pair):
     assert users(lap.db_path) == ["newer"]
 
 
-def test_returning_laptop_does_not_overwrite_newer_tablet_with_its_stale_copy(pair):
+def test_returning_main_does_not_overwrite_newer_tablet_with_its_stale_copy(pair):
     """The race from the design notes: the tablet's periodic pull fires after the
-    laptop is back but before it has caught up."""
+    main is back but before it has caught up."""
     cfgs, servers, _ = pair
-    lap, tab = cfgs["laptop"], cfgs["tablet"]
-    make_db(lap.db_path, "laptop")
+    lap, tab = cfgs["main"], cfgs["tablet"]
+    make_db(lap.db_path, "main")
     write_user(lap.db_path, "old")
     make_db(tab.db_path, "tablet")
-    # tablet starts as a copy of the laptop...
+    # tablet starts as a copy of the main host...
     start(lap, servers)
     assert r.sync_once(tab, live=False).startswith("installed")
     stop(servers[-1], servers)
-    # ...takes a write while the laptop is down...
+    # ...takes a write while the main host is down...
     write_user(tab.db_path, "during-outage")
-    # ...and the laptop comes back serving its STALE database before catching up.
+    # ...and the main host comes back serving its STALE database before catching up.
     start(lap, servers)
     assert r.sync_once(tab, live=True) == "kept-local"
     assert users(tab.db_path) == ["during-outage", "old"]
-    # The laptop's own catch-up then downloads the tablet's newer database.
+    # The main host's own catch-up then downloads the tablet's newer database.
     start(tab, servers)
     assert r.sync_once(lap, live=False) == "installed"
     assert users(lap.db_path) == ["during-outage", "old"]
@@ -238,52 +238,52 @@ def test_returning_laptop_does_not_overwrite_newer_tablet_with_its_stale_copy(pa
 
 def test_split_brain_archives_the_loser_and_salvage_recovers_its_accounts(pair):
     cfgs, servers, _ = pair
-    lap, tab = cfgs["laptop"], cfgs["tablet"]
-    make_db(lap.db_path, "laptop")
+    lap, tab = cfgs["main"], cfgs["tablet"]
+    make_db(lap.db_path, "main")
     write_user(lap.db_path, "base")
     make_db(tab.db_path, "tablet")
     start(lap, servers)
     r.sync_once(tab, live=False)
     stop(servers[-1], servers)
     # Both machines now take writes (tunnel dropped while the process kept running).
-    write_user(lap.db_path, "on-laptop")  # 2 writes
+    write_user(lap.db_path, "on-main")  # 2 writes
     write_user(tab.db_path, "on-tablet-1")
     write_user(tab.db_path, "on-tablet-2")  # 4 writes: the tablet wins
     start(tab, servers)
     result = r.sync_once(lap, live=True)
     assert result == "installed-after-archiving"
     assert users(lap.db_path) == ["base", "on-tablet-1", "on-tablet-2"]
-    archives = list(lap.archive_dir.glob("accounts-laptop-*-lost-conflict*.sqlite3"))
-    assert len(archives) == 1 and users(archives[0]) == ["base", "on-laptop"]
-    # And the tablet, seeing the laptop, keeps its own.
+    archives = list(lap.archive_dir.glob("accounts-main-*-lost-conflict*.sqlite3"))
+    assert len(archives) == 1 and users(archives[0]) == ["base", "on-main"]
+    # And the tablet, seeing the main host, keeps its own.
     start(lap, servers)
     assert r.sync_once(tab, live=True) in ("in-sync", "kept-local")
 
     report = r.salvage(lap, archives[0])
-    assert report["copied"] == ["on-laptop"] and report["skipped_taken"] == ["base"]
-    assert users(lap.db_path) == ["base", "on-laptop", "on-tablet-1", "on-tablet-2"]
+    assert report["copied"] == ["on-main"] and report["skipped_taken"] == ["base"]
+    assert users(lap.db_path) == ["base", "on-main", "on-tablet-1", "on-tablet-2"]
     conn = sqlite3.connect(lap.db_path)
     n = conn.execute(
         "SELECT count(*) FROM accounts_usersettings s JOIN auth_user u ON u.id = s.user_id "
-        "WHERE u.username = 'on-laptop'"
+        "WHERE u.username = 'on-main'"
     ).fetchone()[0]
-    pw = conn.execute("SELECT password FROM auth_user WHERE username='on-laptop'").fetchone()[0]
+    pw = conn.execute("SELECT password FROM auth_user WHERE username='on-main'").fetchone()[0]
     conn.close()
-    assert n == 1 and pw == "hash-on-laptop"
+    assert n == 1 and pw == "hash-on-main"
 
 
 def test_live_install_is_refused_if_the_live_database_moved(tmp_path):
-    live = make_db(tmp_path / "live.sqlite3", "laptop")
+    live = make_db(tmp_path / "live.sqlite3", "main")
     snap = make_db(tmp_path / "snap.sqlite3", "tablet")
     write_user(snap, "x")
     expect = r.state_of(live)
     write_user(live, "raced")  # the app wrote after the decision
-    out = r._install_by_copy(live, snap, "laptop", expect, lambda cur, new: "install")
+    out = r._install_by_copy(live, snap, "main", expect, lambda cur, new: "install")
     assert out == "changed" and users(live) == ["raced"]
 
 
 def test_failed_install_rolls_back_completely(tmp_path):
-    live = make_db(tmp_path / "live.sqlite3", "laptop")
+    live = make_db(tmp_path / "live.sqlite3", "main")
     write_user(live, "keepme")
     snap = make_db(tmp_path / "snap.sqlite3", "tablet")
     conn = sqlite3.connect(snap)
@@ -291,30 +291,30 @@ def test_failed_install_rolls_back_completely(tmp_path):
     conn.commit()
     conn.close()
     with pytest.raises(r.ReplicationError):
-        r._install_by_copy(live, snap, "laptop", None, lambda cur, new: "install")
+        r._install_by_copy(live, snap, "main", None, lambda cur, new: "install")
     assert users(live) == ["keepme"]
-    assert vec(live) == {"laptop": 2}
+    assert vec(live) == {"main": 2}
 
 
 def test_app_connection_keeps_working_during_install(tmp_path):
     """A connection the app already holds sees the new data and can still write."""
-    live = make_db(tmp_path / "live.sqlite3", "laptop")
+    live = make_db(tmp_path / "live.sqlite3", "main")
     snap = make_db(tmp_path / "snap.sqlite3", "tablet")
     write_user(snap, "from-peer")
     app = sqlite3.connect(live, timeout=30)
     assert app.execute("SELECT count(*) FROM auth_user").fetchone()[0] == 0
-    assert r._install_by_copy(live, snap, "laptop", None, lambda c, n: "install") == "installed"
+    assert r._install_by_copy(live, snap, "main", None, lambda c, n: "install") == "installed"
     assert [x[0] for x in app.execute("SELECT username FROM auth_user")] == ["from-peer"]
     app.execute("INSERT INTO auth_user (password, username) VALUES ('h', 'new')")
     app.commit()
     app.close()
-    assert vec(live)["laptop"] == 1
+    assert vec(live)["main"] == 1
 
 
 def test_missing_local_database_is_created_from_the_peer(pair):
     cfgs, servers, _ = pair
-    lap, tab = cfgs["laptop"], cfgs["tablet"]
-    make_db(lap.db_path, "laptop")
+    lap, tab = cfgs["main"], cfgs["tablet"]
+    make_db(lap.db_path, "main")
     write_user(lap.db_path, "alice")
     start(lap, servers)
     assert not tab.db_path.exists()
@@ -332,8 +332,8 @@ def test_catch_up_with_peer_down_lets_us_serve(pair):
 
 def test_startup_install_accepts_older_peer_schema(pair):
     cfgs, servers, _ = pair
-    lap, tab = cfgs["laptop"], cfgs["tablet"]
-    make_db(lap.db_path, "laptop", migrations=(("auth", "0001"),))
+    lap, tab = cfgs["main"], cfgs["tablet"]
+    make_db(lap.db_path, "main", migrations=(("auth", "0001"),))
     write_user(lap.db_path, "from-old-schema")
     make_db(tab.db_path, "tablet")  # tablet code is newer (extra migration)
     start(lap, servers)
@@ -344,8 +344,8 @@ def test_startup_install_accepts_older_peer_schema(pair):
 
 def test_snapshot_is_consistent_while_the_app_writes(pair):
     cfgs, servers, _ = pair
-    lap, tab = cfgs["laptop"], cfgs["tablet"]
-    make_db(lap.db_path, "laptop")
+    lap, tab = cfgs["main"], cfgs["tablet"]
+    make_db(lap.db_path, "main")
     start(lap, servers)
     stopped = threading.Event()
 
@@ -378,9 +378,9 @@ def test_snapshot_is_consistent_while_the_app_writes(pair):
 
 def test_server_rejects_missing_or_wrong_secret_and_unknown_paths(pair):
     cfgs, servers, ports = pair
-    make_db(cfgs["laptop"].db_path, "laptop")
-    start(cfgs["laptop"], servers)
-    base = f"http://127.0.0.1:{ports['laptop']}"
+    make_db(cfgs["main"].db_path, "main")
+    start(cfgs["main"], servers)
+    base = f"http://127.0.0.1:{ports['main']}"
 
     def code(path, secret=None):
         req = urllib.request.Request(base + path, headers={r.SECRET_HEADER: secret} if secret else {})
@@ -395,7 +395,7 @@ def test_server_rejects_missing_or_wrong_secret_and_unknown_paths(pair):
     assert code("/state", SECRET) == 200
     assert code("/nope", SECRET) == 404
     state = json.load(urllib.request.urlopen(urllib.request.Request(base + "/state", headers={r.SECRET_HEADER: SECRET})))
-    assert state["node"] == "laptop" and state["vector"] == {"laptop": 0}
+    assert state["node"] == "main" and state["vector"] == {"main": 0}
 
 
 def test_public_addresses_are_not_peers():
@@ -410,7 +410,7 @@ def test_truncated_or_corrupt_snapshots_are_rejected(tmp_path):
     bad.write_bytes(b"not a database" * 100)
     with pytest.raises(r.ReplicationError):
         r.verify_snapshot(bad)
-    good = make_db(tmp_path / "good.sqlite3", "laptop")
+    good = make_db(tmp_path / "good.sqlite3", "main")
     cut = tmp_path / "cut.sqlite3"
     cut.write_bytes(good.read_bytes()[:700])
     with pytest.raises((r.ReplicationError, sqlite3.Error)):
@@ -419,13 +419,13 @@ def test_truncated_or_corrupt_snapshots_are_rejected(tmp_path):
 
 def test_config_validation():
     with pytest.raises(r.ReplicationError):
-        r.Config({"YABAI_REPL_NODE": "laptop", "YABAI_REPL_SECRET": "short"}).validate()
+        r.Config({"YABAI_REPL_NODE": "main", "YABAI_REPL_SECRET": "short"}).validate()
     assert not r.Config({}).enabled
 
 
 def test_live_installs_while_the_app_keeps_writing(tmp_path):
     """No errors, no corruption, and the vector never goes backwards for a pure install."""
-    live = make_db(tmp_path / "live.sqlite3", "laptop")
+    live = make_db(tmp_path / "live.sqlite3", "main")
     errors, stop_flag, count = [], threading.Event(), [0]
 
     def app():
@@ -450,7 +450,7 @@ def test_live_installs_while_the_app_keeps_writing(tmp_path):
             write_user(snap, f"p{i}")
             # Whatever the app did meanwhile, a changed live DB must be reported, never overwritten blindly.
             for _ in range(20):
-                out = r._install_by_copy(live, snap, "laptop", r.state_of(live), lambda c, n: "install")
+                out = r._install_by_copy(live, snap, "main", r.state_of(live), lambda c, n: "install")
                 if out == "installed":
                     break
             assert out in ("installed", "changed")
@@ -510,29 +510,29 @@ def follower(cfgs, node, control, ports, other):
 
 
 def test_decide_follow_always_takes_the_writers_copy():
-    a, b = _st({"laptop": 9}), _st({"laptop": 4})
+    a, b = _st({"main": 9}), _st({"main": 4})
     # The old rule keeps the bigger copy; following the writer never does.
-    assert r.decide(a, b, "tablet", "laptop", "laptop") == "keep"
-    assert r.decide(a, b, "tablet", "laptop", "laptop", follow=True) == "install_conflict"
-    assert r.decide(b, a, "tablet", "laptop", "laptop", follow=True) == "install"
-    assert r.decide(a, a, "tablet", "laptop", "laptop", follow=True) == "noop"
-    both = r.decide(_st({"laptop": 5, "tablet": 1}), _st({"laptop": 4, "tablet": 3}), "a", "b", "a", follow=True)
+    assert r.decide(a, b, "tablet", "main", "main") == "keep"
+    assert r.decide(a, b, "tablet", "main", "main", follow=True) == "install_conflict"
+    assert r.decide(b, a, "tablet", "main", "main", follow=True) == "install"
+    assert r.decide(a, a, "tablet", "main", "main", follow=True) == "noop"
+    both = r.decide(_st({"main": 5, "tablet": 1}), _st({"main": 4, "tablet": 3}), "a", "b", "a", follow=True)
     assert both == "install_conflict"
 
 
 def test_replica_follows_the_writer_named_by_the_worker(pair, tmp_path):
     cfgs, servers, ports = pair
-    make_db(cfgs["laptop"].db_path, "laptop")
+    make_db(cfgs["main"].db_path, "main")
     make_db(cfgs["tablet"].db_path, "tablet")
-    write_user(cfgs["laptop"].db_path, "alice")
+    write_user(cfgs["main"].db_path, "alice")
     # Both machines answer replication requests, but need BOTH secrets now.
-    for n in ("laptop", "tablet"):
+    for n in ("main", "tablet"):
         cfgs[n] = follower(cfgs, n, "", ports, None)
         start(cfgs[n], servers)
-    answer = {"writer": "laptop", "epoch": 3, "url": f"http://127.0.0.1:{ports['laptop']}"}
+    answer = {"writer": "main", "epoch": 3, "url": f"http://127.0.0.1:{ports['main']}"}
     control = control_server(servers, answer)
-    tab = follower(cfgs, "tablet", control, ports, "laptop")
-    lap = follower(cfgs, "laptop", control, ports, "tablet")
+    tab = follower(cfgs, "tablet", control, ports, "main")
+    lap = follower(cfgs, "main", control, ports, "tablet")
 
     assert r.pull_once(lap, live=True) == "i-am-writer"  # the writer pulls from nobody
     assert r.pull_once(tab, live=True) == "installed"
@@ -545,22 +545,22 @@ def test_replica_follows_the_writer_named_by_the_worker(pair, tmp_path):
 
 def test_failover_old_writer_returns_and_its_lost_writes_are_archived(pair):
     cfgs, servers, ports = pair
-    make_db(cfgs["laptop"].db_path, "laptop")
+    make_db(cfgs["main"].db_path, "main")
     make_db(cfgs["tablet"].db_path, "tablet")
-    for n in ("laptop", "tablet"):
+    for n in ("main", "tablet"):
         cfgs[n] = follower(cfgs, n, "", ports, None)
         start(cfgs[n], servers)
-    answer = {"writer": "laptop", "epoch": 1, "url": f"http://127.0.0.1:{ports['laptop']}"}
+    answer = {"writer": "main", "epoch": 1, "url": f"http://127.0.0.1:{ports['main']}"}
     control = control_server(servers, answer)
-    lap = follower(cfgs, "laptop", control, ports, "tablet")
-    tab = follower(cfgs, "tablet", control, ports, "laptop")
+    lap = follower(cfgs, "main", control, ports, "tablet")
+    tab = follower(cfgs, "tablet", control, ports, "main")
     write_user(lap.db_path, "early")
     assert r.pull_once(tab, live=True) == "installed"
-    write_user(lap.db_path, "lost")  # written, but the laptop died before replication
+    write_user(lap.db_path, "lost")  # written, but the main host died before replication
     # The Worker moves the writer to the tablet, which takes a signup.
     answer.update(writer="tablet", epoch=2, url=f"http://127.0.0.1:{ports['tablet']}")
     write_user(tab.db_path, "new")
-    # The laptop returns as a replica. Even with MORE writes it must follow the tablet.
+    # The main host returns as a replica. Even with MORE writes it must follow the tablet.
     assert r.pull_once(lap, live=False) == "installed-after-archiving"
     assert users(lap.db_path) == ["early", "new"]
     archived = list(lap.archive_dir.glob("*.sqlite3"))
@@ -569,10 +569,10 @@ def test_failover_old_writer_returns_and_its_lost_writes_are_archived(pair):
 
 def test_control_route_needs_the_origin_secret_and_replication_server_checks_it(pair):
     cfgs, servers, ports = pair
-    make_db(cfgs["laptop"].db_path, "laptop")
-    cfg = follower(cfgs, "laptop", "", ports, None)
+    make_db(cfgs["main"].db_path, "main")
+    cfg = follower(cfgs, "main", "", ports, None)
     start(cfg, servers)
-    base = f"http://127.0.0.1:{ports['laptop']}"
+    base = f"http://127.0.0.1:{ports['main']}"
 
     def code(headers):
         try:
@@ -592,11 +592,11 @@ def test_control_route_needs_the_origin_secret_and_replication_server_checks_it(
 
 def test_a_host_that_answers_as_the_wrong_node_is_not_followed(pair):
     cfgs, servers, ports = pair
-    make_db(cfgs["laptop"].db_path, "laptop")
+    make_db(cfgs["main"].db_path, "main")
     make_db(cfgs["tablet"].db_path, "tablet")
-    for n in ("laptop", "tablet"):
+    for n in ("main", "tablet"):
         cfgs[n] = follower(cfgs, n, "", ports, None)
         start(cfgs[n], servers)
     tab = cfgs["tablet"]
-    source = {"writer": "pc", "epoch": 1, "url": f"http://127.0.0.1:{ports['laptop']}"}
+    source = {"writer": "pc", "epoch": 1, "url": f"http://127.0.0.1:{ports['main']}"}
     assert r.sync_once(tab, live=True, source=source).startswith("skipped")

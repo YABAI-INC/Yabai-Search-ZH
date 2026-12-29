@@ -2,7 +2,7 @@
 """Prebuild the ranked result lists of the heaviest searches (result_cache.sqlite).
 
 A single character or a pinyin syllable matches thousands of rows, and a new query ranks all of
-them: under a second on the laptop, 4 to 10 seconds on a tablet. This runs those queries once, here,
+them: under a second on the main host, 4 to 10 seconds on a tablet. This runs those queries once, here,
 with each search language's default dictionaries, and ships the lists. The app reads a list only
 when its key (query, dictionaries, data version, code version) matches exactly, so a stale file is
 never wrong, only useless: rebuild it after any data or search-code change (regenerate_everything.py does).
@@ -159,7 +159,7 @@ def main() -> None:
     args = parser.parse_args()
     try:
         os.nice(19)  # the workers inherit it: this build never competes with anything else
-    except OSError:
+    except (OSError, AttributeError):  # AttributeError: Windows has no os.nice
         pass
     os.environ["YABAI_RESULT_CACHE_MIN_MS"] = str(args.min_ms)
     os.environ["YABAI_RESULT_CACHE_MB"] = "100000"

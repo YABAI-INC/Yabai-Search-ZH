@@ -187,7 +187,7 @@ def test_origin_guard_cannot_be_bypassed_with_a_forged_forwarded_for(monkeypatch
 
 
 @pytest.mark.django_db
-@pytest.mark.parametrize("node", ["laptop", "pc", "tabs", "tabs2"])
+@pytest.mark.parametrize("node", ["main", "tabs", "tabs2"])
 def test_public_host_domains_serve_the_page_and_api(node, monkeypatch):
     """https://<node>.yabaisearch.org/?q=直 loads that host's read-only page."""
     from django.test import Client
@@ -212,14 +212,14 @@ def test_public_host_domains_serve_the_page_and_api(node, monkeypatch):
     assert api.json()["query"] == "直"
 
 
-@pytest.mark.parametrize("node", ["laptop", "pc", "tabs", "tabs2"])
+@pytest.mark.parametrize("node", ["main", "tabs", "tabs2"])
 def test_public_host_domains_do_not_open_another_host(node, monkeypatch):
     """A host's public name still only works on that host."""
     from django.test import Client
 
     monkeypatch.setenv("YABAI_ORIGIN_SECRET", "test-secret")
     monkeypatch.setenv("YABAI_REPL_NODE", node)
-    other = "tabs2" if node != "tabs2" else "laptop"
+    other = "tabs2" if node != "tabs2" else "main"
     response = Client().get(
         "/",
         HTTP_HOST=f"{other}.yabaisearch.org",
@@ -396,13 +396,13 @@ def test_the_page_links_the_minified_assets_when_they_are_current():
     assert services.static_path("app.js") == "/static/min/app.js"
     # Pretend the source changed after the build: the source itself is served again.
     original = services._MIN_DIR / "manifest.json"
-    backup = original.read_text(encoding="utf-8")
+    backup = original.read_bytes()  # bytes: text mode would rewrite the line endings on Windows
     try:
         original.write_text("{}", encoding="utf-8")
         services._min_state.clear()
         assert services.static_path("app.js") == "/static/app.js"
     finally:
-        original.write_text(backup, encoding="utf-8")
+        original.write_bytes(backup)
         services._min_state.clear()
 
 

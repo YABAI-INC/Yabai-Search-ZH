@@ -1,6 +1,6 @@
 """Django settings for Yabai Search.
 
-Everything that differs between the laptop, the tablet and a dev checkout is
+Everything that differs between the main host, the tablet and a dev checkout is
 read from environment variables (deploy/env.local feeds them in, see
 deploy/run.sh). Defaults are the safe choice: DEBUG off, no built-in secret key.
 """
@@ -35,7 +35,7 @@ def _env_list(name: str, default: list[str]) -> list[str]:
 DEBUG = _env_bool("DJANGO_DEBUG", False)
 
 # The key signs sessions and CSRF tokens. Both machines must use the SAME key,
-# or a login made on the laptop is rejected by the tablet. Generate one with:
+# or a login made on the main host is rejected by the tablet. Generate one with:
 #   python -c "from django.core.management.utils import get_random_secret_key as g; print(g())"
 SECRET_KEY = os.environ.get("DJANGO_SECRET_KEY", "")
 if not SECRET_KEY:
@@ -43,7 +43,7 @@ if not SECRET_KEY:
         SECRET_KEY = "insecure-dev-only-key"
     else:
         raise ImproperlyConfigured(
-            "Set DJANGO_SECRET_KEY (the same value on the laptop and the tablet)."
+            "Set DJANGO_SECRET_KEY (the same value on the main host and the tablets)."
         )
 
 # Host names the Cloudflare Worker and the tunnels use (see deploy/cloudflared).
@@ -52,9 +52,8 @@ ALLOWED_HOSTS = _env_list(
     [
         "yabaisearch.org",
         "www.yabaisearch.org",
-        "laptop.yabaisearch.org",
+        "main.yabaisearch.org",
         "tablet.yabaisearch.org",
-        "pc.yabaisearch.org",
         ".yabaisearch.org",  # any <host>.yabaisearch.org, so a new host needs no code change
         "dev.yabaisearch.org",
         "new.yabaisearch.org",
@@ -64,7 +63,7 @@ ALLOWED_HOSTS = _env_list(
     ],
 )
 # The Worker forwards the browser's Origin (https://yabaisearch.org) to an origin
-# whose Host is laptop.* or tablet.*; Django would reject every POST without this.
+# whose Host is main.* or tablet.*; Django would reject every POST without this.
 CSRF_TRUSTED_ORIGINS = _env_list(
     "DJANGO_CSRF_TRUSTED_ORIGINS",
     ["https://yabaisearch.org", "https://www.yabaisearch.org"],

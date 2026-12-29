@@ -2,7 +2,7 @@
 """Build tiny stand-in databases for every dictionary.
 
 The real data/ folder is about 1.4 GB. A run that only cares about how queries
-are shaped (optimisation work, smoke tests, a laptop without the full data)
+are shaped (optimisation work, smoke tests, a machine without the full data)
 does not need that: point the app at small copies instead, where each database
 keeps its schema and the first few rows of every table:
 

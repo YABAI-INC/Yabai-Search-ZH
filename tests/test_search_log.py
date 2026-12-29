@@ -44,12 +44,12 @@ def test_log_keeps_only_the_last_five_searches(tmp_path, monkeypatch):
 
 
 def test_entry_names_the_serving_copy(tmp_path, monkeypatch):
-    """The log must say which host answered (laptop, tablet, dev)."""
-    log = _log_to(tmp_path, monkeypatch, host="laptop")
+    """The log must say which host answered (main, tablet, dev)."""
+    log = _log_to(tmp_path, monkeypatch, host="main")
 
     main._record_search("xue", 1.5, 12, [])
 
-    assert "[laptop] 'xue'" in log.read_text(encoding="utf-8")
+    assert "[main] 'xue'" in log.read_text(encoding="utf-8")
 
 
 def test_host_falls_back_to_unknown_when_unset(tmp_path, monkeypatch):

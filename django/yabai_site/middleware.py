@@ -17,6 +17,7 @@ from django.http import HttpResponse, HttpResponseRedirect, JsonResponse
 
 from accounts import writer
 from scripts.debug import perf as pd
+from yabai_search import services
 
 # Private ranges that may reach the origin without the shared secret: the home
 # LAN and Tailscale.
@@ -75,7 +76,7 @@ _OWN_HOST_COMPUTE_POSTS = ("/api/annotate", "/api/convert-batch")
 def _is_own_host_page(request) -> bool:
     """True for a read of this machine's own <node>.yabaisearch.org name.
 
-    YABAI_REPL_NODE is the role from deploy/run.sh (laptop, pc, tabs, tabs2).
+    YABAI_REPL_NODE is the role from deploy/run.sh (main, tabs, tabs2).
     Each host tunnel is reachable directly at that name, but it has no Worker
     secret. Allowing GET/HEAD lets you open and pin a host page directly, and the two read-only POSTs the
     page itself makes (_OWN_HOST_COMPUTE_POSTS); everything else still needs the Worker or a private-network connection.
@@ -288,9 +289,11 @@ class CacheHeadersMiddleware:
         elif (
             path == "/api/search"
             and response.status_code == 200
-            and "dv" in request.GET
+            and request.GET.get("dv") == services.search_version()
         ):
-            # Results are immutable for a given data version + query + page.
+            # Results are immutable for a given data version + query + page. Only this host's own version
+            # counts: during an update another host's page asks for a version this host does not have yet,
+            # and its older answer must not be cached under the new one.
             response["Cache-Control"] = (
                 "public, max-age=86400, stale-while-revalidate=604800"
             )

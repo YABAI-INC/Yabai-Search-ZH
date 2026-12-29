@@ -13,7 +13,7 @@ import tempfile
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
-from test_taiwan_prefill import _stub_opencc, load, make_project  # noqa: E402
+from test_taiwan_prefill import _stub_opencc, builder_env, close_connections, load, make_project  # noqa: E402
 
 
 def heads(result) -> list[str]:
@@ -30,7 +30,7 @@ def test_taiwan_search() -> None:
             [sys.executable, str(project / "scripts" / "generate-indexes-optimizations" / "build_taiwan_readings.py")],
             check=True,
             capture_output=True,
-            env={"PYTHONPATH": str(Path(__file__).parent / "_stubs")},
+            env=builder_env(),
         )
         db, saved = load(project)
         for name in ("_attach_sources", "_attach_definitions", "_attach_freq",
@@ -82,6 +82,7 @@ def test_taiwan_search() -> None:
         assert [e["traditional"] for e in db.search("lajidai", 25, taiwan=False)[0]] == ["垃圾袋"]
 
         # --- without the table nothing is derived while serving -------------
+        close_connections(db)
         (project / "data" / "generated-indexes-optimizations" / "taiwan_readings.sqlite").rename(
             project / "data" / "generated-indexes-optimizations" / "taiwan_readings.off"
         )
@@ -100,6 +101,7 @@ def test_taiwan_search() -> None:
         assert all(not e.get("pinyin_taiwan") for e in found)
         db.search("le4se4", 25, taiwan=True)
         db.search("la1ji1", 25, taiwan=True)
+        close_connections(db)
         for name in [m for m in sys.modules if m.startswith("yabai_search") or m == "opencc"]:
             del sys.modules[name]
         if "_real_opencc" in sys.modules:

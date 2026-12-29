@@ -1,6 +1,6 @@
 # Yabai Search: two-machine hosting plan
 
-Goal: yabaisearch.org is served by the laptop, with the tablet as an automatic
+Goal: yabaisearch.org is served by the main host, with the tablet as an automatic
 backup. You edit in a separate dev copy that has its own address, and one
 command publishes finished work to both serving copies.
 
@@ -11,12 +11,12 @@ visitor
   |
   v
 Cloudflare Worker  (yabaisearch.org, www.yabaisearch.org)
-  |  laptop first; tablet if laptop fails or is slow (GET/HEAD)
-  +--> laptop.yabaisearch.org --> tunnel "yabai-laptop" --> laptop  ~/Desktop/ai/yabai-laptop  :8000
+  |  main first; tablet if main fails or is slow (GET/HEAD)
+  +--> main.yabaisearch.org --> tunnel "yabai-main" --> main  ~/Desktop/github/yabai-search-main  :8000
   +--> tablet.yabaisearch.org --> tunnel "yabai-tablet" --> tablet  ~/yabai-search  :8000
 
 you
-  +--> dev.yabaisearch.org    --> tunnel "yabai-dev"    --> laptop  ~/Documents/Yabai-Search  :8001
+  +--> dev.yabaisearch.org    --> tunnel "yabai-dev"    --> main  ~/Documents/Yabai-Search  :8001
 ```
 
 Three tunnels, each its own cloudflared process, so one failing never takes
@@ -27,8 +27,8 @@ Three copies of the code:
 
 | Copy | Machine | Folder | Port | Purpose |
 |---|---|---|---|---|
-| dev | laptop | `~/Documents/Yabai-Search` | 8001 | where you and Claude make changes |
-| laptop | laptop | `~/Desktop/ai/yabai-laptop` | 8000 | serves the public site |
+| dev | main | `~/Documents/Yabai-Search` | 8001 | where you and Claude make changes |
+| main | main | `~/Desktop/github/yabai-search-main` | 8000 | serves the public site |
 | tablet | tablet | `~/yabai-search` | 8000 | serves as backup |
 
 The serving copies are never edited. They only receive code from GitHub.
@@ -42,24 +42,24 @@ The serving copies are never edited. They only receive code from GitHub.
 | `run.sh <role>` | keeps the app running, restarts it if it exits |
 | `tunnel.sh <role>` | keeps cloudflared running |
 | `update.sh <role>` | pull, restart, health check, roll back on failure |
-| `release.sh [--data]` | tests, push, update laptop then tablet |
+| `release.sh [--data]` | tests, push, update main then tablet |
 | `check.sh` | shows which machine answers on each hostname |
 | `cloudflared/*.yml` | one tunnel config per role |
-| `systemd/*.service` | start everything at boot on the laptop |
+| `systemd/*.service` | start everything at boot on the main host |
 
 Nothing in `yabai_search/` is changed.
 
 ## 3. Behaviour of the Worker
 
-- Laptop first. Tablet on a laptop error, a 5xx, or a dead tunnel.
-- GET and HEAD only: if the laptop has not answered in 800 ms (`HEDGE_MS`),
+- Main first. Tablet on a main host error, a 5xx, or a dead tunnel.
+- GET and HEAD only: if the main host has not answered in 800 ms (`HEDGE_MS`),
   the tablet is also asked and the first good answer wins. The slower request
-  is cancelled. This is a timer, not a latency measurement. The laptop is far
+  is cancelled. This is a timer, not a latency measurement. The main host is far
   faster than the tablet, so it nearly always wins.
 - POST and others are never duplicated. They fail over only on Cloudflare
   502/530 (the request never reached the app).
 - Both down: a 503 with `Retry-After`.
-- Every answer has `X-Origin: laptop|tablet` (Worker) and `X-Served-By`
+- Every answer has `X-Origin: main|tablet` (Worker) and `X-Served-By`
   (the app already sends this from `YABAI_SERVED_BY`).
 - The real visitor IP is forwarded in `X-Forwarded-For`, which the app
   already reads.
@@ -76,7 +76,7 @@ Do these in order. Each step has a check.
 
 ### 4.1 Secret
 Pick a long random string (`openssl rand -hex 32`). It goes in three places:
-the Worker, `~/Desktop/ai/yabai-laptop/deploy/env.local`, and the tablet's
+the Worker, `~/Desktop/github/yabai-search-main/deploy/env.local`, and the tablet's
 `~/yabai-search/deploy/env.local`:
 
 ```
@@ -91,28 +91,28 @@ deploy/release.env
 run/
 ```
 
-### 4.2 Laptop: two folders
+### 4.2 Main: two folders
 The working copy is the git checkout itself, kept in
 `~/Documents/Yabai-Search`; the dev unit serves it on :8001. Only the public
 site needs a separate clone:
 ```
-git clone <repo> ~/Desktop/ai/yabai-laptop
+git clone <repo> ~/Desktop/github/yabai-search-main
 ```
 Then `uv sync` in both. Copy `data/` (it is gitignored), for example
-`cp -r ~/Documents/Yabai-Search/data ~/Desktop/ai/yabai-laptop/data`.
+`cp -r ~/Documents/Yabai-Search/data ~/Desktop/github/yabai-search-main/data`.
 Add the `deploy/` folder from this kit to the repo, commit and push it from the
-working copy, then `git pull` in `~/Desktop/ai/yabai-laptop` and on the tablet.
+working copy, then `git pull` in `~/Desktop/github/yabai-search-main` and on the tablet.
 
-### 4.3 Laptop tunnels
+### 4.3 Main tunnels
 ```
 cloudflared tunnel login
-cloudflared tunnel create yabai-laptop
-cloudflared tunnel route dns yabai-laptop laptop.yabaisearch.org
+cloudflared tunnel create yabai-main
+cloudflared tunnel route dns yabai-main main.yabaisearch.org
 cloudflared tunnel create yabai-dev
 cloudflared tunnel route dns yabai-dev dev.yabaisearch.org
 ```
 Put each printed tunnel ID and your username into
-`deploy/cloudflared/laptop.yml` and `dev.yml` in the matching clone.
+`deploy/cloudflared/main.yml` and `dev.yml` in the matching clone.
 
 ### 4.4 Tablet (Termux)
 The Termux main repo has no `cloudflared`, but the Termux User Repository
@@ -122,7 +122,7 @@ pkg install tur-repo
 pkg update
 pkg install cloudflared rsync python
 ```
-Then create the tunnel on the laptop (it owns the Cloudflare login):
+Then create the tunnel on the main host (it owns the Cloudflare login):
 ```
 cloudflared tunnel create yabai-tablet
 cloudflared tunnel route dns --overwrite-dns yabai-tablet tablet.yabaisearch.org
@@ -140,16 +140,16 @@ Verify with `cloudflared tunnel info yabai-tablet`: it must list an
 the log.
 
 ### 4.5 Start things
-Laptop:
+Main:
 ```
 mkdir -p ~/.config/systemd/user
-cp ~/Desktop/ai/yabai-laptop/deploy/systemd/*.service ~/.config/systemd/user/
+cp ~/Desktop/github/yabai-search-main/deploy/systemd/*.service ~/.config/systemd/user/
 # The dev instance is pointed at the working copy by these drop-ins.
-cp -r ~/Desktop/ai/yabai-laptop/deploy/systemd/yabai-app@dev.service.d \
-      ~/Desktop/ai/yabai-laptop/deploy/systemd/yabai-tunnel@dev.service.d \
+cp -r ~/Desktop/github/yabai-search-main/deploy/systemd/yabai-app@dev.service.d \
+      ~/Desktop/github/yabai-search-main/deploy/systemd/yabai-tunnel@dev.service.d \
       ~/.config/systemd/user/
 systemctl --user daemon-reload
-systemctl --user enable --now yabai-app@laptop yabai-app@dev yabai-tunnel@laptop yabai-tunnel@dev
+systemctl --user enable --now yabai-app@main yabai-app@dev yabai-tunnel@main yabai-tunnel@dev
 loginctl enable-linger $USER
 ```
 On NixOS, check `cloudflared` and `uv` are on the user service PATH (add
@@ -164,7 +164,7 @@ nohup deploy/tunnel.sh tablet > tunnel.log 2>&1 &
 For boot start, install Termux:Boot and put those two lines in
 `~/.termux/boot/yabai`.
 
-Check: from the laptop, `curl -H "X-Origin-Secret: <s>" https://laptop.yabaisearch.org/__ping`
+Check: from the main host, `curl -H "X-Origin-Secret: <s>" https://main.yabaisearch.org/__ping`
 and the same for `tablet.` and `dev.` (dev. needs no secret). Each should
 return JSON.
 
@@ -195,7 +195,7 @@ allow only your email. Without it anyone can see work in progress.
 3. `deploy/release.sh` (add `--data` if you rebuilt `data/*.sqlite`).
 
 release.sh refuses with uncommitted changes, runs `pytest`, pushes, updates the
-laptop copy, then the tablet. It stops at the first failure, so the other
+main copy, then the tablet. It stops at the first failure, so the other
 machine keeps serving. `update.sh` rolls back to the previous commit if the
 new one fails `/__ping` within 40 seconds.
 
@@ -216,19 +216,19 @@ other should be released together. If you change the schema, release with
 
 | Test | Expected |
 |---|---|
-| `systemctl --user stop yabai-tunnel@laptop` | site still loads; `X-Origin: tablet` |
-| start it again | `X-Origin: laptop` returns |
+| `systemctl --user stop yabai-tunnel@main` | site still loads; `X-Origin: tablet` |
+| start it again | `X-Origin: main` returns |
 | stop the tablet tunnel | no visible change |
 | both stopped | 503 page |
-| `curl https://laptop.yabaisearch.org/` without the secret | 403 |
+| `curl https://main.yabaisearch.org/` without the secret | 403 |
 | push a deliberately broken commit | `update.sh` rolls back, release stops |
 
 ## 8. Rollback and recovery
 
 - Bad release already live on both: `git revert` on dev, commit, release.
 - Worker problem: in the dashboard, remove the Custom Domains, then re-add
-  DNS records for `yabaisearch.org` pointing at the `yabai-laptop` tunnel
-  (`cloudflared tunnel route dns --overwrite-dns yabai-laptop yabaisearch.org`).
+  DNS records for `yabaisearch.org` pointing at the `yabai-main` tunnel
+  (`cloudflared tunnel route dns --overwrite-dns yabai-main yabaisearch.org`).
   That restores the old single-machine setup in minutes.
 - A serving clone that has diverged: `git fetch && git reset --hard origin/main`.
 
@@ -237,11 +237,11 @@ other should be released together. If you change the schema, release with
 ```
 ## Hosting
 - Three copies: ~/Documents/Yabai-Search (edit here, :8001, dev.yabaisearch.org),
-  ~/Desktop/ai/yabai-laptop (:8000) and the tablet (:8000). Only ~/Desktop/ai/yabai-laptop and the
+  ~/Desktop/github/yabai-search-main (:8000) and the tablet (:8000). Only ~/Desktop/github/yabai-search-main and the
   tablet pull from GitHub; the working copy is the checkout itself.
 - Publish with deploy/release.sh [--data] after committing. See deploy/PLAN.md.
 ```
-Note: AGENTS.md says the tablet is reached via the laptop tunnel and that the
+Note: AGENTS.md says the tablet is reached via the main tunnel and that the
 public URLs run through "the Cloudflare tunnel on this PC"; update those
 lines once the separate tablet tunnel is live.
 
@@ -254,16 +254,16 @@ lines once the separate tablet tunnel is live.
 - The 800 ms hedge is a guess; tune `HEDGE_MS` in `wrangler.toml` after
   watching `X-Origin` for a few days.
 
-## 11. Accounts database replication (laptop <-> tablet)
+## 11. Accounts database replication (main <-> tablet)
 
 > Superseded: the single global writer, the Durable Object that picks it, and
 > replication through Cloudflare instead of Tailscale are described in
-> `deploy/GLOBAL-WRITER.md`. Sections 3 and 11 describe the older laptop-first design.
+> `deploy/GLOBAL-WRITER.md`. Sections 3 and 11 describe the older main-first design.
 
 Accounts, sessions and settings live in `data/accounts.sqlite3` on each machine.
 `accounts/replication.py` (standard library only) keeps them in step. Only one
-machine takes writes at a time: the Worker sends them to the laptop and uses the
-tablet only when the laptop is unreachable. There is nothing to merge.
+machine takes writes at a time: the Worker sends them to the main host and uses the
+tablet only when the main host is unreachable. There is nothing to merge.
 
 ### How it behaves
 - Every write bumps a counter that belongs to the machine that made it (SQLite
@@ -300,9 +300,9 @@ tablet only when the laptop is unreachable. There is nothing to merge.
 ### Check and drills
 - `python -m accounts.replication status` prints both vectors and the verdict
   (`noop`, `keep`, `install`, `install_conflict`).
-- Stop the laptop tunnel, sign up on the tablet, start the laptop: the laptop log
+- Stop the main tunnel, sign up on the tablet, start the main host: the main host log
   should say `installed` and the account exists on both.
-- Stop the laptop's pull process only (keep it serving), sign up on the tablet,
+- Stop the main host's pull process only (keep it serving), sign up on the tablet,
   then restart: no data is overwritten.
 - Known limits: a crash within one pull interval of a write can lose it (it is
   recoverable only if the crashed machine's file survives and is archived by the

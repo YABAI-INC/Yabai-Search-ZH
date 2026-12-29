@@ -1,5 +1,5 @@
-# Laptop only. One instance per tunnel:
-#   systemctl --user enable --now yabai-tunnel@laptop yabai-tunnel@dev
+# systemd hosts only. One instance per tunnel:
+#   systemctl --user enable --now yabai-tunnel@main yabai-tunnel@dev
 # The unit sets PATH so cloudflared and uv are found; adjust for your system.
 # Run `loginctl enable-linger $USER` once so these start at boot without a login.
 [Unit]

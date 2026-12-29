@@ -217,3 +217,6 @@ its tokens; `meta.limited_until`: when the free quota comes back). Log: `archive
   gives a toned reading; two rows of the same headword and reading whose definitions are 75% alike are a fault
   ("merge them"). The 122 + 1,291 words those found were redone with GLM (`--zen --reasoning low`, with the review).
   嗯哪, 吗喽 and 虗 are hand-written rows (`review_note` says so).
+- Top 1,000 words redone with Claude Sonnet 5.6 and thinking (2026-12-29): `archives/ai-dictionaries/ja/top1k-sonnet/`
+  (`top_ja.py` wrote them with this script's prompt and checker, `merge.py` puts them into `ja.csv`, model
+  `claude/sonnet-5-6`). They are not in the `work.sqlite` queue, so run `merge.py` again after an `--export`.

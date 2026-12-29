@@ -12,7 +12,7 @@ const num = (v, d) => (v === undefined || v === "" || !Number.isFinite(Number(v)
 // All numbers come from [vars] in wrangler.toml; these are the defaults.
 export function config(env = {}) {
   return {
-    hosts: String(env.HOSTS || "laptop,tablet").split(",").map((s) => s.trim()).filter(Boolean),
+    hosts: String(env.HOSTS || "main,tablet").split(",").map((s) => s.trim()).filter(Boolean),
     domain: env.HOST_DOMAIN || "yabaisearch.org",
     writePrefixes: String(env.WRITE_PREFIXES || "/accounts/signup/,/api/account/,/admin/")
       .split(",").map((s) => s.trim()).filter(Boolean),
@@ -26,6 +26,7 @@ export function config(env = {}) {
     failingProbeMs: num(env.FAILING_PROBE_MS, 10000), // ... while the writer is failing
     hedgeMs: num(env.HEDGE_MS, 800), // read hedging delay
     writeTimeoutMs: num(env.WRITE_TIMEOUT_MS, 15000),
+    authTimeoutMs: num(env.AUTH_TIMEOUT_MS, 20000), // longer than the app's 15 s limit for Google's answer
   };
 }
 

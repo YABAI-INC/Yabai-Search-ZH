@@ -5,7 +5,7 @@ import {
   applyMove, config, decide, initialState, isWrite, median, newHealth, recordProbe,
 } from "../rules.js";
 
-const cfg = config({ HOSTS: "laptop,tablet,pc" });
+const cfg = config({ HOSTS: "main,tablet,pc" });
 const MIN = 60 * 1000;
 
 // Build health records: ms = list of timings, fail = failSince.
@@ -16,7 +16,7 @@ function health(spec) {
   }
   return out;
 }
-const same = { laptop: 5 };
+const same = { main: 5 };
 
 test("median and probe recording", () => {
   assert.equal(median([3, 1, 2]), 2);
@@ -51,93 +51,93 @@ test("isWrite: only unsafe methods on account paths", () => {
 
 test("normal: the writer stays put", () => {
   const s = initialState(cfg);
-  const h = health({ laptop: { ms: [50, 50, 50] }, tablet: { ms: [60, 60, 60] }, pc: { ms: [55] } });
+  const h = health({ main: { ms: [50, 50, 50] }, tablet: { ms: [60, 60, 60] }, pc: { ms: [55] } });
   assert.deepEqual(decide(s, h, 1000, cfg), { action: "stay" });
   assert.equal(s.lead, null);
 });
 
 test("dead writer: moves after 10 s to the host with the most recent data", () => {
   const s = initialState(cfg);
-  const h = health({ laptop: { ms: [50], fail: 0 }, tablet: { ms: [60] }, pc: { ms: [200] } });
+  const h = health({ main: { ms: [50], fail: 0 }, tablet: { ms: [60] }, pc: { ms: [200] } });
   assert.deepEqual(decide(s, h, 9999, cfg), { action: "stay" }); // not yet 10 s
   const need = decide(s, h, 10000, cfg);
   assert.equal(need.action, "need-vectors");
   assert.deepEqual(need.hosts.sort(), ["pc", "tablet"]);
   // pc is slower but has more data: it wins. Speed only breaks ties.
-  let d = decide(s, h, 10000, cfg, { tablet: { laptop: 4 }, pc: { laptop: 5 } });
+  let d = decide(s, h, 10000, cfg, { tablet: { main: 4 }, pc: { main: 5 } });
   assert.deepEqual(d, { action: "move", to: "pc", reason: "dead" });
-  d = decide(s, h, 10000, cfg, { tablet: { laptop: 5 }, pc: { laptop: 5 } });
+  d = decide(s, h, 10000, cfg, { tablet: { main: 5 }, pc: { main: 5 } });
   assert.equal(d.to, "tablet");
   // A host that did not answer the vector request ranks last.
-  d = decide(s, h, 10000, cfg, { tablet: null, pc: { laptop: 1 } });
+  d = decide(s, h, 10000, cfg, { tablet: null, pc: { main: 1 } });
   assert.equal(d.to, "pc");
 });
 
 test("dead writer with every host down: stay (the write hold ends in a 503)", () => {
   const s = initialState(cfg);
-  const h = health({ laptop: { fail: 0 }, tablet: { fail: 0 }, pc: { fail: 0 } });
+  const h = health({ main: { fail: 0 }, tablet: { fail: 0 }, pc: { fail: 0 } });
   assert.deepEqual(decide(s, h, 60000, cfg), { action: "stay" });
 });
 
 test("dead rule ignores the lock", () => {
   const s = initialState(cfg);
-  applyMove(s, "laptop", 1000); // just moved
-  const h = health({ laptop: { ms: [50], fail: 1000 }, tablet: { ms: [60] }, pc: {} });
+  applyMove(s, "main", 1000); // just moved
+  const h = health({ main: { ms: [50], fail: 1000 }, tablet: { ms: [60] }, pc: {} });
   const d = decide(s, h, 11000, cfg, { tablet: same });
   assert.equal(d.action, "move");
 });
 
 test("planned move needs 20% faster for 5 min, the lock, and a synced host", () => {
   const s = initialState(cfg); // movedAt 0: lock already over
-  const h = health({ laptop: { ms: [100] }, tablet: { ms: [79] }, pc: {} });
+  const h = health({ main: { ms: [100] }, tablet: { ms: [79] }, pc: {} });
   assert.equal(decide(s, h, 40 * MIN, cfg).action, "stay"); // lead starts now
   assert.equal(s.lead.host, "tablet");
   assert.equal(decide(s, h, 44 * MIN, cfg).action, "stay"); // 4 min: too early
   let d = decide(s, h, 45 * MIN, cfg);
   assert.equal(d.action, "need-vectors");
-  d = decide(s, h, 45 * MIN, cfg, { laptop: { laptop: 5 }, tablet: { laptop: 4 } });
+  d = decide(s, h, 45 * MIN, cfg, { main: { main: 5 }, tablet: { main: 4 } });
   assert.equal(d.action, "stay"); // not caught up
-  d = decide(s, h, 45 * MIN, cfg, { laptop: { laptop: 5 }, tablet: { laptop: 5, tablet: 0 } });
+  d = decide(s, h, 45 * MIN, cfg, { main: { main: 5 }, tablet: { main: 5, tablet: 0 } });
   assert.deepEqual(d, { action: "move", to: "tablet", reason: "faster" });
 });
 
 test("19% faster is not enough, and a lead that breaks restarts the clock", () => {
   const s = initialState(cfg);
-  let h = health({ laptop: { ms: [100] }, tablet: { ms: [81] }, pc: {} });
+  let h = health({ main: { ms: [100] }, tablet: { ms: [81] }, pc: {} });
   decide(s, h, 40 * MIN, cfg);
   assert.equal(s.lead, null);
-  h = health({ laptop: { ms: [100] }, tablet: { ms: [70] }, pc: {} });
+  h = health({ main: { ms: [100] }, tablet: { ms: [70] }, pc: {} });
   decide(s, h, 41 * MIN, cfg);
   assert.equal(s.lead.since, 41 * MIN);
-  h = health({ laptop: { ms: [100] }, tablet: { ms: [95] }, pc: {} });
+  h = health({ main: { ms: [100] }, tablet: { ms: [95] }, pc: {} });
   decide(s, h, 43 * MIN, cfg);
   assert.equal(s.lead, null);
 });
 
 test("lock: a returning host cannot take the role back for 30 minutes", () => {
   const s = initialState(cfg);
-  applyMove(s, "tablet", 100 * MIN); // laptop died, tablet took over
+  applyMove(s, "tablet", 100 * MIN); // main died, tablet took over
   assert.equal(s.epoch, 2);
-  const h = health({ laptop: { ms: [10] }, tablet: { ms: [100] }, pc: {} });
-  const v = { laptop: { laptop: 5 }, tablet: { laptop: 5 } };
+  const h = health({ main: { ms: [10] }, tablet: { ms: [100] }, pc: {} });
+  const v = { main: { main: 5 }, tablet: { main: 5 } };
   decide(s, h, 101 * MIN, cfg, v);
   assert.equal(decide(s, h, 120 * MIN, cfg, v).action, "stay"); // lead long enough, lock not over
-  assert.equal(decide(s, h, 131 * MIN, cfg, v).to, "laptop");
+  assert.equal(decide(s, h, 131 * MIN, cfg, v).to, "main");
 });
 
 test("slow writer ignores the lock but still needs a synced host", () => {
   const s = initialState(cfg);
   applyMove(s, "tablet", 100 * MIN);
-  const h = health({ laptop: { ms: [200] }, tablet: { ms: [3500, 3500, 3500] }, pc: {} });
-  const synced = { laptop: { laptop: 5 }, tablet: { laptop: 5 } };
+  const h = health({ main: { ms: [200] }, tablet: { ms: [3500, 3500, 3500] }, pc: {} });
+  const synced = { main: { main: 5 }, tablet: { main: 5 } };
   const d = decide(s, h, 101 * MIN, cfg, synced);
-  assert.deepEqual(d, { action: "move", to: "laptop", reason: "slow" });
+  assert.deepEqual(d, { action: "move", to: "main", reason: "slow" });
   // The slow writer cannot answer the check: wait for the dead rule instead.
-  assert.equal(decide(s, h, 101 * MIN, cfg, { laptop: { laptop: 5 }, tablet: null }).action, "stay");
+  assert.equal(decide(s, h, 101 * MIN, cfg, { main: { main: 5 }, tablet: null }).action, "stay");
 });
 
 test("slow but nobody is 20% faster: stay", () => {
   const s = initialState(cfg);
-  const h = health({ laptop: { ms: [3500] }, tablet: { ms: [3400] }, pc: {} });
+  const h = health({ main: { ms: [3500] }, tablet: { ms: [3400] }, pc: {} });
   assert.equal(decide(s, h, 99 * MIN, cfg).action, "stay");
 });

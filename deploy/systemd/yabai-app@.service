@@ -1,9 +1,9 @@
-# Laptop only (the tablet has no systemd; start run.sh from Termux:Boot).
+# systemd hosts only (the tablet has no systemd; start run.sh from Termux:Boot).
 # One template, two instances:
-#   systemctl --user enable --now yabai-app@laptop yabai-app@dev
-# %i is the role. yabai-app@laptop runs the ~/Desktop/ai/yabai-laptop clone; the
+#   systemctl --user enable --now yabai-app@main yabai-app@dev
+# %i is the role. yabai-app@main runs the ~/Desktop/github/yabai-search-main clone; the
 # dev instance is pointed at ~/Desktop/ai/yabai-dev by its .d/override.conf. On the NixOS
-# laptop the units come from /etc/nixos/programs/yabai-search instead of this file.
+# main the units come from /etc/nixos/programs/yabai-search instead of this file.
 [Unit]
 Description=Yabai Search app (%i)
 

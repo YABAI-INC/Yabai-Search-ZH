@@ -88,7 +88,7 @@ def page_info(request) -> dict | None:
 
 
 def _redirect_uri(request) -> str:
-    # Behind the Cloudflare Worker the request arrives on the host's tunnel name (laptop.yabaisearch.org), not
+    # Behind the Cloudflare Worker the request arrives on the host's tunnel name (main.yabaisearch.org), not
     # the address the visitor used: YABAI_PUBLIC_ORIGIN (deploy/env.local) names the public one. It must be one
     # of the redirect URIs registered with the OAuth client.
     origin = os.environ.get("YABAI_PUBLIC_ORIGIN", "").strip().rstrip("/")

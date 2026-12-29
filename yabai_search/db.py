@@ -276,6 +276,8 @@ JPWIKTIONARY_DB_PATH = DICTIONARIES_DIR / "jpwiktionary.sqlite"
 # scripts/download-dictionaries/import_ja_ai.py (made by scripts/ai-dictionaries/translate_ja.py).
 JA_AI_DB_PATH = DATA_DIR / "ai-dictionaries" / "ja" / "ja_ai.sqlite"
 _LEGACY_JA_AI_DB_PATH = DICTIONARIES_DIR / JA_AI_DB_PATH.name
+# The AI-generated English dictionary, same tables, built from en.csv by scripts/download-dictionaries/import_en_ai.py.
+EN_AI_DB_PATH = DATA_DIR / "ai-dictionaries" / "en" / "en_ai.sqlite"
 
 # The clean Baidu Hanyu database, converted from the base database (data/dl-base-dictionaries/baidu.sqlite, built from
 # the scrape by ~/.links/projects/baidu-scraper/scripts/import_baidu.py) by scripts/download-dictionaries/import_baidu.py.
@@ -593,6 +595,13 @@ def _chunks(values: list[str], size: int | None = None):
     size = _IN_CHUNK_SIZE if size is None else size
     for start in range(0, len(values), size):
         yield values[start : start + size]
+
+
+def _numbered_holes(count: int) -> str:
+    """?1,?2,... for one IN (...) list. SQL that repeats the list still binds each value once, so a long word list
+    stays under SQLite's limit of 32,766 variables."""
+    return ",".join(f"?{number}" for number in range(1, count + 1))
+
 
 # Which dictionaries contain a headword - drives the source chips, the
 # per-dictionary definitions and the classifiers shown under a result. Each dict:
@@ -938,6 +947,11 @@ _SOURCE_QUERIES = [
         "count_sql": "SELECT COUNT(DISTINCT simplified) FROM headwords",
     },
 ]
+# The AI-generated English dictionary has the same tables, so it is the same entry with its own name and file.
+_SOURCE_QUERIES.append({
+    **_SOURCE_QUERIES[-1], "label": "English (AI-generated)", "anchor": "en_ai", "lang": "english",
+    "database": EN_AI_DB_PATH,
+})
 
 
 # Everything else the code needs to know about each dictionary, in one place. Adding a dictionary is one
@@ -1015,6 +1029,7 @@ _SOURCE_TRAITS: dict[str, dict] = {
     # Lowest priority everywhere (maintainer, 2026-12-01): after every other dictionary in the result order and
     # the Dictionaries panel.
     "ja_ai": {"head_grams": "ja_ai_head", "last": True, "pinyin_keys": True},
+    "en_ai": {"head_grams": "en_ai_head", "last": True, "pinyin_keys": True},
 }
 for _source in _SOURCE_QUERIES:
     _source.update(_SOURCE_TRAITS.get(_source["anchor"], {}))
@@ -1138,6 +1153,9 @@ _SOURCE_SCANS: dict[str, dict[str, str]] = {
         "headwords": "SELECT DISTINCT word FROM headwords ORDER BY word",
     },
 }
+
+
+_SOURCE_SCANS["en_ai"] = _SOURCE_SCANS["ja_ai"]  # the same tables
 
 
 def sources_with(trait: str) -> list[dict]:
@@ -1363,7 +1381,7 @@ def _search_index_signature() -> str:
     """Fingerprint the source files the index is built from.
 
     Uses size + SQLite's change counter (see _file_change_stamp), not mtime, so
-    an index built on the laptop is still accepted after being copied to the
+    an index built on the main host is still accepted after being copied to the
     tablet. Rebuilding a source changes the counter.
     """
     paths = [source["database"] for source in _SOURCE_QUERIES]
@@ -2591,15 +2609,14 @@ def _attach_sources(entries: list[dict]) -> list[dict]:
         entry["sources"] = []
     if not words:
         return entries
-    placeholders = ",".join("?" * len(words))
+    placeholders = _numbered_holes(len(words))
     for source in _SOURCE_QUERIES:
         if not _source_present(source):
             continue
         connection = _connect(source["database"])
         try:
             rows = connection.execute(
-                (source.get("heads_sql") or source["sql"]).format(ph=placeholders),
-                tuple(words) * (source.get("heads_repeat", source["repeat"]) if source.get("heads_sql") else source["repeat"]),
+                (source.get("heads_sql") or source["sql"]).format(ph=placeholders), tuple(words)
             ).fetchall()
         finally:
             connection.close()
@@ -2685,14 +2702,14 @@ def _attach_hsk(entries: list[dict]) -> list[dict]:
         return entries
     if not words or not HSK_DB_PATH.exists():
         return entries
-    placeholders = ",".join("?" * len(words))
+    placeholders = _numbered_holes(len(words))
     connection = _connect(HSK_DB_PATH)
     try:
         rows = connection.execute(
             "SELECT simplified, traditional, new_level, newest_level "
             f"FROM hsk WHERE simplified IN ({placeholders}) "
             f"OR traditional IN ({placeholders})",
-            tuple(words) * 2,
+            tuple(words),
         ).fetchall()
     finally:
         connection.close()
@@ -2732,7 +2749,7 @@ def _classifier_readings(forms: set[str]) -> dict[str, str]:
     if not forms:
         return {}
     values = sorted(forms)
-    placeholders = ",".join("?" * len(values))
+    placeholders = _numbered_holes(len(values))
     query = (
         "SELECT simplified, traditional, pinyin, english FROM entries "
         f"WHERE simplified IN ({placeholders}) OR traditional IN ({placeholders}) "
@@ -2745,7 +2762,7 @@ def _classifier_readings(forms: set[str]) -> dict[str, str]:
     )
     connection = connect()
     try:
-        rows = connection.execute(query, tuple(values) * 2).fetchall()
+        rows = connection.execute(query, tuple(values)).fetchall()
     finally:
         connection.close()
     readings: dict[str, str] = {}
@@ -3237,7 +3254,7 @@ def _attach_definitions(entries: list[dict]) -> list[dict]:
         entry["definitions"] = []
     if not words:
         return entries
-    placeholders = ",".join("?" * len(words))
+    placeholders = _numbered_holes(len(words))
     params = tuple(words)
 
     # Fetch every source's senses and classifiers once for the result set, plus
@@ -3258,7 +3275,7 @@ def _attach_definitions(entries: list[dict]) -> list[dict]:
         connection = _connect(source["database"])
         try:
             for row in connection.execute(
-                source["sense_sql"].format(ph=placeholders), params * source.get("sense_repeat", 1)
+                source["sense_sql"].format(ph=placeholders), params
             ):
                 word, text = row[0], row[2]
                 reading = row[3] if len(row) > 3 else ""  # CEDICT only
@@ -5454,7 +5471,7 @@ _file_sha256_cache: dict[Path, str] = {}
 
 
 # sha256 of the source databases, remembered across restarts by (size, mtime): hashing about 1 GB at
-# every start costs seconds on the laptop and close to a minute on a tablet. Kept under deploy/run/,
+# every start costs seconds on the main host and close to a minute on a tablet. Kept under deploy/run/,
 # which Syncthing ignores.
 _SHA256_STORE = Path(__file__).resolve().parents[1] / "deploy" / "run" / "sha256-cache.json"
 _sha256_store_lock = threading.Lock()
@@ -9314,9 +9331,10 @@ def _search_core(
             candidates = _headword_candidate_ids(headword_forms)
         if candidates is not None:
             if candidates:
-                holes = ",".join("?" * len(candidates))
-                headword_clause += f" AND id IN ({holes})"
-                headword_params += [str(value) for value in sorted(candidates)]
+                # One JSON parameter, not one per id: a common character (大) has more candidates than
+                # SQLite's usual limit of 32,766 bound variables.
+                headword_clause += " AND id IN (SELECT value FROM json_each(?))"
+                headword_params.append(json.dumps(sorted(candidates)))
             else:
                 headword_clause += " AND 0"
         headword_sql = (

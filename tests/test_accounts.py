@@ -31,7 +31,8 @@ def staff():
 
 def test_reports_page_is_staff_only(web, user, staff):
     anonymous = web.get("/reports")
-    assert anonymous.status_code == 302 and "/accounts/login/" in anonymous["Location"]
+    # The admin login, not Sign in with Google: only the first can make a staff session.
+    assert anonymous.status_code == 302 and anonymous["Location"] == "/admin/login/?next=/reports"
     web.force_login(user)
     assert web.get("/reports").status_code == 404
     web.force_login(staff)
@@ -67,6 +68,90 @@ def test_annotate_rejects_bad_bodies(web):
     assert web.post("/api/annotate", json.dumps({"text": 5}), content_type="application/json").status_code == 422
 
 
+def test_staff_reach_the_reports_page_through_its_login(web, staff):
+    login = web.get("/reports")["Location"]
+    response = web.post(login, {"username": "boss", "password": PASSWORD, "next": "/reports"})
+    assert response.status_code == 302 and response["Location"] == "/reports"
+    assert web.get("/reports").status_code == 200
+
+
+@pytest.fixture
+def reports(tmp_path, monkeypatch):
+    from dictionary import views
+
+    path = tmp_path / "reports.jsonl"
+    monkeypatch.setattr(views, "_REPORTS_PATH", path)
+    views._report_hits.clear()
+    yield lambda: [json.loads(line) for line in path.read_text(encoding="utf-8").split("\n") if line]
+    views._report_hits.clear()
+
+
+def _send_report(client, word):
+    body = json.dumps({"kind": "bug", "word": word, "message": "a\u2028b"})
+    assert client.post("/api/report", body, content_type="application/json").status_code == 200
+
+
+def test_deleting_one_report_keeps_another_from_the_same_second(web, staff, reports, monkeypatch):
+    from dictionary import views
+
+    monkeypatch.setattr(views.time, "strftime", lambda *_: "2026-12-28 10:00:00")
+    _send_report(web, "一")
+    _send_report(web, "二")
+    first, second = reports()
+    assert first["id"] != second["id"]
+    web.force_login(staff)
+    assert web.post(f"/reports/delete?id={first['id']}").status_code == 303
+    assert reports() == [second]
+
+
+def test_a_report_from_before_ids_is_deleted_by_its_time(web, staff, reports):
+    from dictionary import views
+
+    old = {"received_at": "2026-01-01 00:00:00", "word": "旧"}
+    new = {"id": "n", "received_at": "2026-01-01 00:00:00", "word": "新"}
+    views._REPORTS_PATH.write_text(f"{json.dumps(old)}\n{json.dumps(new)}\n", encoding="utf-8")
+    web.force_login(staff)
+    assert web.post("/reports/delete?received_at=2026-01-01 00:00:00").status_code == 303
+    assert reports() == [new]
+    assert web.post("/reports/delete").status_code == 422
+
+
+def test_a_report_sent_during_a_delete_is_not_lost(web, staff, reports, monkeypatch):
+    import threading
+
+    from dictionary import views
+
+    _send_report(web, "一")
+    target = reports()[0]["id"]
+    sender = threading.Thread(target=_send_report, args=(Client(), "二"))
+    real_replace = views.os.replace
+
+    def replace_while_a_report_arrives(source, destination):
+        sender.start()
+        sender.join(0.3)  # without the lock it is written here, and then overwritten
+        real_replace(source, destination)
+
+    monkeypatch.setattr(views.os, "replace", replace_while_a_report_arrives)
+    web.force_login(staff)
+    assert web.post(f"/reports/delete?id={target}").status_code == 303
+    sender.join(5)
+    assert [report["word"] for report in reports()] == ["二"]
+
+
+def test_the_report_limiter_forgets_old_addresses(monkeypatch):
+    from dictionary import views
+
+    now = [1000.0]
+    monkeypatch.setattr(views.time, "monotonic", lambda: now[0])
+    views._report_hits.clear()
+    for number in range(5001):
+        assert views._report_allowed(f"address-{number}")
+    now[0] += views._REPORT_WINDOW + 1
+    assert views._report_allowed("new")
+    assert list(views._report_hits) == ["new"]
+    views._report_hits.clear()
+
+
 def test_report_endpoint_is_throttled(web, tmp_path, monkeypatch):
     from dictionary import views
 
@@ -82,8 +167,8 @@ def test_report_endpoint_is_throttled(web, tmp_path, monkeypatch):
 
 @pytest.fixture
 def host(monkeypatch, tmp_path, settings):
-    """Pretend to be the host called 'laptop' on a multi-host install."""
-    monkeypatch.setenv("YABAI_REPL_NODE", "laptop")
+    """Pretend to be the host called 'main' on a multi-host install."""
+    monkeypatch.setenv("YABAI_REPL_NODE", "main")
     from django.http import HttpResponse
     from yabai_site import middleware
 
@@ -105,8 +190,8 @@ def test_gate_refuses_a_write_without_the_worker_headers(host):
 
 def test_gate_refuses_a_write_meant_for_another_host_or_an_old_epoch(host):
     assert host(_request("/accounts/signup/", x_yabai_writer="tablet", x_yabai_writer_epoch="3")).status_code == 421
-    assert host(_request("/accounts/signup/", x_yabai_writer="laptop", x_yabai_writer_epoch="4")).status_code == 200
-    assert host(_request("/accounts/signup/", x_yabai_writer="laptop", x_yabai_writer_epoch="3")).status_code == 421
+    assert host(_request("/accounts/signup/", x_yabai_writer="main", x_yabai_writer_epoch="4")).status_code == 200
+    assert host(_request("/accounts/signup/", x_yabai_writer="main", x_yabai_writer_epoch="3")).status_code == 421
 
 
 def test_gate_lets_reads_and_logins_through_on_any_host(host):
@@ -237,10 +322,9 @@ def test_google_logout_removes_the_cookie(google):
 # --- Word list export ---------------------------------------------------------------------------------------------
 
 
-def test_word_list_apkg_is_an_anki_package_with_one_note_per_word(web):
+def test_word_list_apkg_is_an_anki_package_with_one_note_per_word(web, tmp_path):
     import io
     import sqlite3
-    import tempfile
     import zipfile
 
     cards = [
@@ -252,24 +336,53 @@ def test_word_list_apkg_is_an_anki_package_with_one_note_per_word(web):
     assert response.status_code == 200 and "HSK%201.apkg" in response["Content-Disposition"]
     archive = zipfile.ZipFile(io.BytesIO(response.content))
     assert sorted(archive.namelist()) == ["collection.anki2", "media"]
-    with tempfile.NamedTemporaryFile(suffix=".anki2") as handle:
-        handle.write(archive.read("collection.anki2"))
-        handle.flush()
-        connection = sqlite3.connect(handle.name)
-        notes = [row[0].split("\x1f") for row in connection.execute("SELECT flds FROM notes ORDER BY id")]
-        decks = json.loads(connection.execute("SELECT decks FROM col").fetchone()[0])
-        assert connection.execute("SELECT COUNT(*) FROM cards").fetchone()[0] == 2
-        connection.close()
+    # A plain file: Windows cannot open a NamedTemporaryFile a second time while it is open.
+    connection = sqlite3.connect(archive.extract("collection.anki2", tmp_path))
+    notes = [row[0].split("\x1f") for row in connection.execute("SELECT flds FROM notes ORDER BY id")]
+    decks = json.loads(connection.execute("SELECT decks FROM col").fetchone()[0])
+    assert connection.execute("SELECT COUNT(*) FROM cards").fetchone()[0] == 2
+    connection.close()
     assert sorted(note[0] for note in notes) == ["中国", "学习"] and any(n[3].startswith("<b>CC") for n in notes)
     assert "HSK 1" in {deck["name"] for deck in decks.values()}
     assert web.post("/api/wordlist/apkg", "nope", content_type="application/json").status_code == 400
+
+
+def test_word_list_apkg_accepts_the_promised_number_of_cards(web):
+    """20,000 cards are far over Django's default 2.5 MB body limit."""
+    import io
+    import sqlite3
+    import zipfile
+
+    from dictionary import anki_export
+
+    cards = [
+        {"simplified": f"字{i}", "traditional": "", "pinyin": "zì", "definition": "d" * 500}
+        for i in range(anki_export.MAX_CARDS)
+    ]
+    body = json.dumps({"name": "Big", "cards": cards})
+    assert len(body) > 10_000_000
+    response = web.post("/api/wordlist/apkg", body, content_type="application/json")
+    assert response.status_code == 200
+    connection = sqlite3.connect(":memory:")
+    connection.deserialize(zipfile.ZipFile(io.BytesIO(response.content)).read("collection.anki2"))
+    assert connection.execute("SELECT COUNT(*) FROM notes").fetchone()[0] == anki_export.MAX_CARDS
+    connection.close()
+
+
+def test_word_list_apkg_refuses_a_body_over_its_limit(web, monkeypatch):
+    from dictionary import anki_export
+
+    monkeypatch.setattr(anki_export, "MAX_BODY_BYTES", 50)
+    exact = json.dumps({"name": "x", "cards": []}).ljust(50)
+    assert web.post("/api/wordlist/apkg", exact, content_type="application/json").status_code == 200
+    assert web.post("/api/wordlist/apkg", exact + " ", content_type="application/json").status_code == 413
 
 
 def test_redirect_uri_uses_the_public_origin_behind_the_worker(web, google, monkeypatch):
     from urllib.parse import parse_qs, urlparse
 
     monkeypatch.setenv("YABAI_PUBLIC_ORIGIN", "https://yabaisearch.org/")
-    query = parse_qs(urlparse(web.get("/auth/google/start", HTTP_HOST="laptop.yabaisearch.org")["Location"]).query)
+    query = parse_qs(urlparse(web.get("/auth/google/start", HTTP_HOST="main.yabaisearch.org")["Location"]).query)
     assert query["redirect_uri"] == ["https://yabaisearch.org/auth/google/callback"]
 
 
