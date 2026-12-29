@@ -215,3 +215,36 @@ def test_batched_head_readings_give_the_same_rows_as_one_query_per_headword(monk
     monkeypatch.setenv("YABAI_HEAD_READINGS_LEGACY", "1")
     assert rows() == batched
     assert len(batched) > 50
+
+
+def test_headword_search_works_with_more_candidates_than_sql_variables(monkeypatch):
+    """大 has more candidate rows than SQLite's default limit of 32,766 bound variables."""
+    import sqlite3
+
+    real_connect = db.connect
+    limited = {}
+
+    def small_limit():
+        connection = real_connect()
+        old = connection.setlimit(sqlite3.SQLITE_LIMIT_VARIABLE_NUMBER, 200)  # builds differ: make every one strict
+        limited.setdefault(connection, old)
+        return connection
+
+    expected, _ = db.search("学习", 25, part="primary")
+    monkeypatch.setattr(db, "connect", small_limit)
+    assert len(db._headword_candidate_ids(["学习"])) > 200
+    try:
+        found, _ = db.search("学习", 25, part="primary")
+    finally:  # the connections are pooled: later tests use them too
+        for connection, old in limited.items():
+            connection.setlimit(sqlite3.SQLITE_LIMIT_VARIABLE_NUMBER, old)
+    assert limited
+    assert [entry["simplified"] for entry in found] == [entry["simplified"] for entry in expected]
+    assert found[0]["simplified"] == "学习"
+
+
+@pytest.mark.parametrize("query", ["大", "人", "一", "中", "1"])
+def test_most_common_single_characters_do_not_fail(client, query):
+    response = client.get("/api/search", params={"q": query, "limit": 25})
+    assert response.status_code == 200
+    assert query in {response.json()["results"][0][key] for key in ("simplified", "traditional")} or query == "1"
