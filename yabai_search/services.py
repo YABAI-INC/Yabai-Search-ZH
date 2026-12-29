@@ -56,7 +56,7 @@ _STATIC_DIR = BASE / "static"
 
 
 def served_by() -> str:
-    """Which copy answers: laptop, tablet or dev, set by deploy/run.sh.
+    """Which copy answers: main, tablet or dev, set by deploy/run.sh.
 
     Used by the X-Served-By header, the hamburger menu and the search log, so
     the fallback name lives here instead of being repeated at each call site.

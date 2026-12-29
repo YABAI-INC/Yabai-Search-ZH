@@ -79,7 +79,22 @@ def main() -> None:
         temporary.replace(args.db)
 
 
-def build(source: Path, output: Path) -> None:
+def japanese_text(definition: str, synonyms: str) -> str:
+    """The sense as the page shows it: the definition, then its synonyms, each ending with "。"."""
+    if definition and not definition.endswith("。"):
+        definition = definition.rstrip(".．｡") + "。"
+    # The synonyms right after the definition, without those the definition already says
+    # ("道徳。人として守るべき行いの規範。" + "道徳" shows 道徳 once).
+    plain = re.sub(r"[\s。、，,（）()「」～]", "", definition)
+    extra = [x for x in re.split(r"[、,，]", synonyms) if x.strip() and re.sub(r"[\s～]", "", x) not in plain]
+    if not extra:
+        return definition
+    text = f"{definition} {'、'.join(x.strip() for x in extra)}".strip()
+    return text if text.endswith("。") else text + "。"
+
+
+def build(source: Path, output: Path, anchor: str = "ja_ai", sense_text=japanese_text) -> None:
+    """Write the site database `output` of the AI dictionary `anchor` (also used by import_en_ai.py)."""
     # {spelling: (simplified, traditional, [(reading, text), ...])}, in the CSV's (frequency) order.
     words: dict[str, tuple[str, str, list[tuple[str, str]]]] = {}
     bad = 0
@@ -94,19 +109,9 @@ def build(source: Path, output: Path) -> None:
             simp, trad = fields[0].split(" [", 1)
             trad = trad.rstrip("]")
             reading, definition, synonyms = fields[2], fields[4], fields[5]
-            if definition and not definition.endswith("。"):
-                definition = definition.rstrip(".．｡") + "。"
             # Spaced like the other dictionaries, but only when the split is certain (as entries.sqlite does).
             reading = split_pinyin_unambiguous(reading, syllables) or reading
-            # The synonyms right after the definition, without those the definition already says
-            # ("道徳。人として守るべき行いの規範。" + "道徳" shows 道徳 once).
-            plain = re.sub(r"[\s。、，,（）()「」～]", "", definition)
-            extra = [x for x in re.split(r"[、,，]", synonyms) if x.strip() and re.sub(r"[\s～]", "", x) not in plain]
-            text = definition
-            if extra:
-                text = f"{definition} {'、'.join(x.strip() for x in extra)}".strip()
-                if not text.endswith("。"):
-                    text += "。"
+            text = sense_text(definition, synonyms)
             for spelling in dict.fromkeys([simp, trad]):
                 words.setdefault(spelling, (simp, trad, []))[2].append((reading, text))
     if not words:
@@ -131,7 +136,7 @@ def build(source: Path, output: Path) -> None:
             "CREATE TABLE pinyin_keys (word TEXT, simplified TEXT, marked TEXT, toneless TEXT, numeric TEXT)"
         )
         connection.executemany(
-            "INSERT INTO pinyin_keys VALUES (?, ?, ?, ?, ?)", db.anchor_pinyin_key_rows("ja_ai", output)
+            "INSERT INTO pinyin_keys VALUES (?, ?, ?, ?, ?)", db.anchor_pinyin_key_rows(anchor, output)
         )
         connection.execute("CREATE INDEX idx_pinyin_keys_toneless ON pinyin_keys(toneless)")
         connection.execute("INSERT INTO meta (key, value) VALUES ('updated', ?)", (datetime.date.today().isoformat(),))

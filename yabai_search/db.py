@@ -276,6 +276,8 @@ JPWIKTIONARY_DB_PATH = DICTIONARIES_DIR / "jpwiktionary.sqlite"
 # scripts/download-dictionaries/import_ja_ai.py (made by scripts/ai-dictionaries/translate_ja.py).
 JA_AI_DB_PATH = DATA_DIR / "ai-dictionaries" / "ja" / "ja_ai.sqlite"
 _LEGACY_JA_AI_DB_PATH = DICTIONARIES_DIR / JA_AI_DB_PATH.name
+# The AI-generated English dictionary, same tables, built from en.csv by scripts/download-dictionaries/import_en_ai.py.
+EN_AI_DB_PATH = DATA_DIR / "ai-dictionaries" / "en" / "en_ai.sqlite"
 
 # The clean Baidu Hanyu database, converted from the base database (data/dl-base-dictionaries/baidu.sqlite, built from
 # the scrape by ~/.links/projects/baidu-scraper/scripts/import_baidu.py) by scripts/download-dictionaries/import_baidu.py.
@@ -938,6 +940,11 @@ _SOURCE_QUERIES = [
         "count_sql": "SELECT COUNT(DISTINCT simplified) FROM headwords",
     },
 ]
+# The AI-generated English dictionary has the same tables, so it is the same entry with its own name and file.
+_SOURCE_QUERIES.append({
+    **_SOURCE_QUERIES[-1], "label": "English (AI-generated)", "anchor": "en_ai", "lang": "english",
+    "database": EN_AI_DB_PATH,
+})
 
 
 # Everything else the code needs to know about each dictionary, in one place. Adding a dictionary is one
@@ -1015,6 +1022,7 @@ _SOURCE_TRAITS: dict[str, dict] = {
     # Lowest priority everywhere (maintainer, 2026-12-01): after every other dictionary in the result order and
     # the Dictionaries panel.
     "ja_ai": {"head_grams": "ja_ai_head", "last": True, "pinyin_keys": True},
+    "en_ai": {"head_grams": "en_ai_head", "last": True, "pinyin_keys": True},
 }
 for _source in _SOURCE_QUERIES:
     _source.update(_SOURCE_TRAITS.get(_source["anchor"], {}))
@@ -1138,6 +1146,9 @@ _SOURCE_SCANS: dict[str, dict[str, str]] = {
         "headwords": "SELECT DISTINCT word FROM headwords ORDER BY word",
     },
 }
+
+
+_SOURCE_SCANS["en_ai"] = _SOURCE_SCANS["ja_ai"]  # the same tables
 
 
 def sources_with(trait: str) -> list[dict]:
@@ -1363,7 +1374,7 @@ def _search_index_signature() -> str:
     """Fingerprint the source files the index is built from.
 
     Uses size + SQLite's change counter (see _file_change_stamp), not mtime, so
-    an index built on the laptop is still accepted after being copied to the
+    an index built on the main host is still accepted after being copied to the
     tablet. Rebuilding a source changes the counter.
     """
     paths = [source["database"] for source in _SOURCE_QUERIES]
@@ -5454,7 +5465,7 @@ _file_sha256_cache: dict[Path, str] = {}
 
 
 # sha256 of the source databases, remembered across restarts by (size, mtime): hashing about 1 GB at
-# every start costs seconds on the laptop and close to a minute on a tablet. Kept under deploy/run/,
+# every start costs seconds on the main host and close to a minute on a tablet. Kept under deploy/run/,
 # which Syncthing ignores.
 _SHA256_STORE = Path(__file__).resolve().parents[1] / "deploy" / "run" / "sha256-cache.json"
 _sha256_store_lock = threading.Lock()
