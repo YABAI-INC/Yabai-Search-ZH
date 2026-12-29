@@ -1,3 +1,4 @@
+from django.views.generic import TemplateView
 from django.urls import path
 
 from . import anki_export, google_auth, views
@@ -5,6 +6,8 @@ from . import anki_export, google_auth, views
 urlpatterns = [
     path("", views.index),
     path("about", views.about),
+    path("privacy/", TemplateView.as_view(template_name="legal.html", extra_context={"privacy": True})),
+    path("terms/", TemplateView.as_view(template_name="legal.html", extra_context={"privacy": False})),
     path("word/<path:word>", views.word_page),
     path("reports", views.reports_page),
     path("reports/delete", views.delete_report),

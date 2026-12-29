@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+{% set title = "Privacy Policy" if privacy else "Terms of Service" %}
+<title>{{ title }} · Yabai Search</title>
+<style>
+:root{color-scheme:light dark}body{max-width:42rem;margin:3rem auto;padding:0 1.3rem;font:1.05rem/1.65 system-ui}
+h1,h2{line-height:1.2;margin-top:1.5em}h2{font-size:1.24rem}a{color:light-dark(#155b86,#89ceff);text-underline-offset:.2em}
+</style>
+<nav><a href="/">Yabai Search</a> · <a href="/privacy/">Privacy Policy</a> · <a href="/terms/">Terms of Service</a></nav>
+<main>
+<h1>{{ title }}</h1>
+{% if privacy %}
+<h2>Search and reports</h2>
+<p>Yabai Search receives your queries to look up dictionary entries. Our servers and Cloudflare process request details such as IP addresses and URLs to deliver and protect the site. Queries may appear in search logs. Reports you submit are available to site administrators for troubleshooting. Please keep sensitive information out of queries and reports.</p>
+<h2>Google sign-in</h2>
+<p>We use your Google account ID, name and email to identify your session and show which account is connected. A signed browser cookie holds these details and, if connected, a Drive refresh token for up to 180 days. Our server exchanges tokens with Google to maintain access.</p>
+<h2>Optional Google Drive sync</h2>
+<p>Your word lists and preferences are stored in your browser. When you enable sync, the app reads and writes its own hidden application data in your Google Drive to sync across devices. This permission does not grant access to your other Drive files. We use Google data only to provide sign-in and sync. We do not sell Google data or use it for advertising.</p>
+<h2>Remove your data</h2>
+<p>Sign out to remove the session cookie. Clear site data in each browser to remove local copies. To delete synced data, open Google Drive settings, select Manage apps, then choose Options and Delete hidden app data for Yabai Search. You can also <a href="https://myaccount.google.com/connections">revoke Google access</a>. Revoking access alone does not erase saved copies. Contact us below about reports or logs.</p>
+{% else %}
+<p>These terms apply when you use Yabai Search to look up words, save lists or sync preferences.</p>
+<h2>Using the service</h2>
+<p>Use the site lawfully. Do not interfere with availability, bypass access controls or attempt to access another person’s data. Only submit material you have permission to share.</p>
+<h2>Dictionary content</h2>
+<p>Entries and translations may contain errors, including in AI-generated content. Check important results against another source. Dictionary content remains subject to its original licenses. See <a href="/about">About</a> for source information.</p>
+<h2>Your saved data</h2>
+<p>Keep backups of important lists. Availability and uninterrupted sync are not guaranteed. You can stop using the service at any time. The <a href="/privacy/">Privacy Policy</a> explains how to disconnect your account and remove data.</p>
+{% endif %}
+<h2>Contact</h2>
+<p><a href="mailto:wyattpetrock@gmail.com">wyattpetrock@gmail.com</a></p>
+</main>
+</html>
