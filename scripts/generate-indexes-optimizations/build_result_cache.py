@@ -159,7 +159,7 @@ def main() -> None:
     args = parser.parse_args()
     try:
         os.nice(19)  # the workers inherit it: this build never competes with anything else
-    except OSError:
+    except (OSError, AttributeError):  # AttributeError: Windows has no os.nice
         pass
     os.environ["YABAI_RESULT_CACHE_MIN_MS"] = str(args.min_ms)
     os.environ["YABAI_RESULT_CACHE_MB"] = "100000"
