@@ -53,7 +53,7 @@ def main() -> None:
         (OUT / name).write_bytes(result.stdout)
         manifest[name] = hashlib.sha256(data).hexdigest()
         print(f"  {name:22s} {len(data):>8,} -> {len(result.stdout):>8,} bytes")
-    (OUT / "manifest.json").write_text(json.dumps(manifest, indent=1, sort_keys=True) + "\n", encoding="utf-8")
+    (OUT / "manifest.json").write_text(json.dumps(manifest, indent=1, sort_keys=True) + "\n", encoding="utf-8", newline="\n")
 
 
 if __name__ == "__main__":

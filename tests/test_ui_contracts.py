@@ -396,13 +396,13 @@ def test_the_page_links_the_minified_assets_when_they_are_current():
     assert services.static_path("app.js") == "/static/min/app.js"
     # Pretend the source changed after the build: the source itself is served again.
     original = services._MIN_DIR / "manifest.json"
-    backup = original.read_text(encoding="utf-8")
+    backup = original.read_bytes()  # bytes: text mode would rewrite the line endings on Windows
     try:
         original.write_text("{}", encoding="utf-8")
         services._min_state.clear()
         assert services.static_path("app.js") == "/static/app.js"
     finally:
-        original.write_text(backup, encoding="utf-8")
+        original.write_bytes(backup)
         services._min_state.clear()
 
 
