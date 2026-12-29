@@ -177,8 +177,7 @@ AUTH_PASSWORD_VALIDATORS = [
     {"NAME": "django.contrib.auth.password_validation.NumericPasswordValidator"},
 ]
 # On a multi-host install the first backend checks passwords without ever writing
-# (a replica must not save an upgraded hash); ModelBackend stays listed because
-# accounts/views.py names it when it logs someone in directly.
+# (a replica must not save an upgraded hash).
 if os.environ.get("YABAI_REPL_NODE"):
     AUTHENTICATION_BACKENDS = [
         "accounts.backends.ReadOnlyModelBackend",
@@ -187,8 +186,6 @@ if os.environ.get("YABAI_REPL_NODE"):
 LOGIN_URL = "/accounts/login/"
 LOGIN_REDIRECT_URL = "/"
 LOGOUT_REDIRECT_URL = "/"
-# Set YABAI_SIGNUPS_OPEN=0 to close registration without removing the page.
-SIGNUPS_OPEN = _env_bool("YABAI_SIGNUPS_OPEN", True)
 
 # Sessions live in the signed cookie, so a login works on EVERY host and logging in
 # never writes to the database (only the global writer may write). The cookie is

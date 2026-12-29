@@ -5,13 +5,6 @@
     <!-- The signed-in Google account ({email, name, drive}) or null; word lists and settings sync with its
          Google Drive when drive is true (app.js "Google Drive sync"). -->
     <script>window.__google = {{ google | tojson }};</script>
-    {#
-    Retired with the password accounts (see app.js "Retired: account sync"): the account's saved settings and word
-    lists, written to local storage before any script read them.
-    {% if account_name %}
-    <script>window.__account = {{ {"name": account_name, "data": account_data or {}} | tojson }};(function(){try{var a=window.__account,d=a.data||{},s=d.settings,L="yabai-word-lists";if(s&&typeof s==="object"){for(var k in s){if(k.indexOf("yabai-")===0&&k!==L&&typeof s[k]==="string")localStorage.setItem(k,s[k])}}else{a.dirty=true}var local=[];try{local=JSON.parse(localStorage.getItem(L))||[]}catch(e){}if(Array.isArray(d.wordLists)){var ids={};d.wordLists.forEach(function(l){ids[l.id]=1});var extra=local.filter(function(l){return l&&l.id&&!ids[l.id]});localStorage.setItem(L,JSON.stringify(d.wordLists.concat(extra)));if(extra.length)a.dirty=true}else if(local.length){a.dirty=true}}catch(e){}})();</script>
-    {% endif %}
-    #}
     <script>try{document.documentElement.classList.add("no-anim");document.documentElement.style.setProperty("--theme-transition","0s");if(localStorage.getItem("yabai-theme")==="light")document.documentElement.classList.add("theme-light");try{if(new URLSearchParams(location.search).get("q"))document.documentElement.classList.add("initial-search-pending")}catch(e){}window.addEventListener("DOMContentLoaded",function(){document.documentElement.classList.remove("no-anim");document.documentElement.style.setProperty("--theme-transition","180ms")})}catch(e){}</script>
     <meta charset="utf-8">
     <!-- Data fingerprint + process start time: the frontend adds it to search

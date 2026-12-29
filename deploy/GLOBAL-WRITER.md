@@ -78,9 +78,7 @@ Notes on the clocks:
    present, that visitor's reads go to the writer, so a new account is visible
    immediately even though replicas lag up to 10 s.
 5. If the request never reached the host (tunnel gone, timeout), the Worker tells
-   the DO (`suspect_epoch`) and retries on the new writer. A signup that did reach
-   the old host is safe to repeat: `accounts/views.py` logs the person in when the
-   same username and password were created in the last 2 minutes.
+   the DO (`suspect_epoch`) and retries on the new writer.
 
 Reads of accounts on replicas work because:
 - sessions are signed cookies (default when `YABAI_REPL_NODE` is set), so login
@@ -200,7 +198,7 @@ name to `HOSTS`, `wrangler deploy`. The app accepts any `<name>.yabaisearch.org`
 | `accounts/writer.py` | new: write paths, epoch fence |
 | `accounts/backends.py` | new: login that never writes |
 | `accounts/replication.py` | follow the writer named by the Worker; both secrets; `/__repl/` |
-| `accounts/apps.py`, `accounts/views.py` | no `last_login`, settings GET is read-only |
+| `accounts/apps.py` | no `last_login` |
 | `yabai_site/middleware.py`, `settings.py` | `WriterGateMiddleware`, cookie sessions, backends, allowed hosts |
 | `yabai_search/static/hosts.js`, `templates/index.html`, `style.css` | local host picker and menu lines |
 | `deploy/cloudflared/*.yml`, `run.sh`, `env.local.example`, `check.sh` | replication path, `YABAI_CONTROL_URL` |
