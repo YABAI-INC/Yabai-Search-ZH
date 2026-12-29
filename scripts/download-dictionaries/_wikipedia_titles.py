@@ -48,7 +48,9 @@ def _download(name: str, destination: Path) -> None:
     print(f"downloading {BASE}{name} -> {destination}", file=sys.stderr)
     destination.parent.mkdir(parents=True, exist_ok=True)
     temp = destination.with_suffix(destination.suffix + ".part")
-    with urllib.request.urlopen(BASE + name, timeout=120) as response, temp.open("wb") as out:
+    # Wikimedia answers 403 to a client that does not name itself.
+    request = urllib.request.Request(BASE + name, headers={"User-Agent": "yabai-search/0.1"})
+    with urllib.request.urlopen(request, timeout=120) as response, temp.open("wb") as out:
         while chunk := response.read(1 << 20):
             out.write(chunk)
     temp.replace(destination)
