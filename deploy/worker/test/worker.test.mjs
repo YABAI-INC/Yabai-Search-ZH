@@ -171,3 +171,40 @@ test("a search with a data version is answered from the edge cache the second ti
     delete globalThis.caches;
   }
 });
+
+const CALLBACK = "/auth/google/callback?code=once&state=s";
+const callbackHosts = (net) => net.log.filter((e) => e.path === "/auth/google/callback").map((e) => e.name);
+
+test("a slow Google sign-in is not sent to a second host (its code works once)", async () => {
+  const net = fakeNet();
+  net.reply = async (name) => {
+    await new Promise((r) => setTimeout(r, 200)); // four times HEDGE_MS
+    return new Response(name, { status: 302 });
+  };
+  const res = await worker.fetch(req(CALLBACK), makeEnv());
+  assert.equal(res.status, 302);
+  assert.equal(callbackHosts(net).length, 1);
+  // An ordinary read that slow is still hedged.
+  net.log.length = 0;
+  await worker.fetch(req("/about"), makeEnv());
+  assert.equal(net.log.filter((e) => e.path === "/about").length, 2);
+});
+
+test("a sign-in moves on from a host that cannot sign people in, is down, or hangs", async () => {
+  const net = fakeNet();
+  net.reply = (name) => new Response(name, { status: name === "laptop" ? 503 : 302 });
+  let res = await worker.fetch(req(CALLBACK, { headers: { Cookie: "yabai_local=laptop" } }), makeEnv());
+  assert.equal(res.headers.get("X-Origin"), "tablet");
+  assert.deepEqual(callbackHosts(net), ["laptop", "tablet"]);
+
+  net.down.add("laptop");
+  res = await worker.fetch(req(CALLBACK, { headers: { Cookie: "yabai_local=laptop" } }), makeEnv());
+  assert.equal(res.headers.get("X-Origin"), "tablet");
+
+  net.down.clear();
+  net.reply = (name, url, init) => name === "tablet"
+    ? new Response(name, { status: 302 })
+    : new Promise((_, reject) => init.signal.addEventListener("abort", () => reject(new Error("aborted"))));
+  res = await worker.fetch(req(CALLBACK, { headers: { Cookie: "yabai_local=laptop" } }), makeEnv({ AUTH_TIMEOUT_MS: "60" }));
+  assert.equal(res.headers.get("X-Origin"), "tablet");
+});
