@@ -55,11 +55,14 @@ const menuDropdown = document.querySelector(".menu-dropdown");
 // Google Drive"), the same data is also kept in one file in the user's Drive app-data folder (hidden, only this
 // site can read it): {updatedAt, settings: {key: value}, wordLists}. The server keeps none of it; it only hands
 // the page a short-lived Drive access token (/api/google/token, dictionary/google_auth.py).
-// Whichever copy changed last wins: a newer Drive copy is written to local storage on load (and the page reloads
-// once if a setting changed), a newer local copy is uploaded. Changes are uploaded 1.5 s after the last one.
+// Every sync (on load, and 1.5 s after the last change) reads Drive's copy first and merges it with this browser's.
+// The copy of the last sync (SYNC_BASE_KEY) tells a word added on one device from a word removed on the other. The
+// first sync of a browser has no such copy: it keeps every word of both and takes Drive's settings. When Drive cannot
+// be read nothing is uploaded. The page reloads once if a setting changed on load.
 const GOOGLE = window.__google || null;
 const WORD_LISTS_KEY = "yabai-word-lists";
 const SYNC_UPDATED_KEY = "yabai-sync-updated";
+const SYNC_BASE_KEY = "yabai-sync-base"; // {account, settings, wordLists} as they were after the last sync
 const DRIVE_FILE_NAME = "yabai-search.json";
 // What belongs to this device only: scroll position, sticky-panel state, the local custom-dictionary index.
 const DEVICE_ONLY_KEYS = new Set([
@@ -69,6 +72,7 @@ const DEVICE_ONLY_KEYS = new Set([
     "yabai-search-custom-dicts-has",
     "yabai-search-sqlite-search",
     SYNC_UPDATED_KEY,
+    SYNC_BASE_KEY,
 ]);
 const rawSetItem = Storage.prototype.setItem;
 const rawRemoveItem = Storage.prototype.removeItem;
@@ -107,7 +111,7 @@ async function driveFetch(url, options = {}) {
         ...options,
         headers: { ...(options.headers || {}), Authorization: `Bearer ${token}` },
     });
-    if (!response.ok) throw new Error(`drive ${response.status}`);
+    if (!response.ok) throw Object.assign(new Error(`drive ${response.status}`), { status: response.status });
     return response;
 }
 
@@ -139,12 +143,27 @@ function driveStep(work) {
     return step;
 }
 
-function uploadToDrive() {
-    return driveStep(uploadNow);
+// Drive's copy, or null when there is none yet. Any other failure is thrown: "could not read it" must never be
+// taken for "it is empty", or this browser's copy would replace it.
+async function readDrive() {
+    const id = await findDriveFile();
+    if (!id) return null;
+    let text;
+    try {
+        text = await (await driveFetch(`https://www.googleapis.com/drive/v3/files/${id}?alt=media`)).text();
+    } catch (error) {
+        if (error.status !== 404) throw error;
+        driveFileId = null; // removed since it was found: the next upload makes a new one
+        return null;
+    }
+    if (!text.trim()) return null;
+    const data = JSON.parse(text);
+    if (!data || typeof data !== "object") throw new Error("drive: not a sync file");
+    return data;
 }
 
-async function uploadNow() {
-    const body = JSON.stringify(localSnapshot());
+async function writeDrive(data) {
+    const body = JSON.stringify(data);
     const id = await findDriveFile();
     if (id) {
         await driveFetch(`https://www.googleapis.com/upload/drive/v3/files/${id}?uploadType=media`, {
@@ -167,6 +186,128 @@ async function uploadNow() {
     driveFileId = (await response.json()).id;
 }
 
+const sameJson = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+
+// Merge two lists of items that have a key. An item only one side has was added there (keep it) or removed on
+// the other side (drop it): the last synced copy tells which. An item changed on one side after the other side
+// removed it is kept. The side that changed the order gives the order; new items of the other side follow.
+function mergeItems(base, local, remote, keyOf, mergeBoth) {
+    const byKey = (items) => new Map(items.map((item) => [keyOf(item), item]));
+    const [was, here, there] = [byKey(base || []), byKey(local), byKey(remote)];
+    const localMoved = base && !sameJson([...here.keys()], [...was.keys()]);
+    const order = localMoved ? [...here.keys(), ...there.keys()] : [...there.keys(), ...here.keys()];
+    const merged = [];
+    for (const key of new Set(order)) {
+        if (here.has(key) && there.has(key)) {
+            merged.push(mergeBoth(was.get(key), here.get(key), there.get(key)));
+            continue;
+        }
+        const item = here.get(key) || there.get(key);
+        if (!was.has(key) || !sameJson(was.get(key), item)) merged.push(item);
+    }
+    return merged;
+}
+
+// The value of the side that changed it since the last sync; this browser's when both did, Drive's before any sync.
+function mergeValue(synced, base, local, remote) {
+    return synced && local !== base ? local : remote;
+}
+
+function listKey(list) {
+    // Every browser starts with its own Favorites list, so the name is what identifies that one.
+    return String(list.name).toLowerCase() === "favorites" ? "favorites" : `id:${list.id}`;
+}
+
+function mergeWordLists(base, local, remote) {
+    return mergeItems(base, local, remote, listKey, (was, here, there) => ({
+        ...there,
+        name: mergeValue(Boolean(was), was?.name, here.name, there.name),
+        words: mergeItems(was?.words, here.words || [], there.words || [], wordKey, (oldWord, mine, theirs) =>
+            oldWord && !sameJson(oldWord, mine) ? mine : theirs),
+    }));
+}
+
+function mergeSettings(base, local, remote) {
+    const merged = {};
+    for (const key of Object.keys({ ...remote, ...local })) {
+        // Before the first sync a setting only this browser has is kept too.
+        const value = !base && !(key in remote) ? local[key] : mergeValue(Boolean(base), base?.[key], local[key], remote[key]);
+        if (value !== undefined) merged[key] = value;
+    }
+    return merged;
+}
+
+// The last synced copy, or null when this browser never synced with this Google account.
+function loadSyncBase() {
+    try {
+        const base = JSON.parse(localStorage.getItem(SYNC_BASE_KEY));
+        return base && base.account === GOOGLE.email && base.settings && Array.isArray(base.wordLists) ? base : null;
+    } catch (error) {
+        return null;
+    }
+}
+
+// Write the merged copy to local storage (past the wrappers below: it is not a change to send). True when a setting changed.
+function applyMerged(local, merged) {
+    let settingChanged = false;
+    for (const key of Object.keys({ ...local.settings, ...merged.settings })) {
+        if (local.settings[key] === merged.settings[key]) continue;
+        if (key in merged.settings) rawSetItem.call(localStorage, key, merged.settings[key]);
+        else rawRemoveItem.call(localStorage, key);
+        settingChanged = true;
+    }
+    if (!sameJson(local.wordLists, merged.wordLists)) {
+        rawSetItem.call(localStorage, WORD_LISTS_KEY, JSON.stringify(merged.wordLists));
+        document.dispatchEvent(new CustomEvent("yabai:word-lists"));
+    }
+    return settingChanged;
+}
+
+// Merge this browser's copy with Drive's and write the result to both. Returns whether a setting changed here.
+async function syncNow() {
+    const remote = await readDrive();
+    // From here to applyMerged nothing waits, so no change made on the page can fall in between.
+    const local = localSnapshot();
+    let merged = local;
+    let settingChanged = false;
+    if (remote) {
+        const base = loadSyncBase();
+        const settings = Object.fromEntries(
+            Object.entries(remote.settings || {}).filter(
+                ([key, value]) => isSyncedKey(key) && key !== WORD_LISTS_KEY && typeof value === "string",
+            ),
+        );
+        const wordLists = (Array.isArray(remote.wordLists) ? remote.wordLists : []).filter((list) => list && list.id);
+        merged = {
+            settings: mergeSettings(base?.settings, local.settings, settings),
+            wordLists: mergeWordLists(base?.wordLists, local.wordLists, wordLists),
+        };
+        settingChanged = applyMerged(local, merged);
+    }
+    const data = { settings: merged.settings, wordLists: merged.wordLists };
+    if (!remote || !sameContent(remote, data)) {
+        const updatedAt = Date.now();
+        await writeDrive({ updatedAt, ...data });
+        rawSetItem.call(localStorage, SYNC_UPDATED_KEY, String(updatedAt));
+    }
+    try {
+        rawSetItem.call(localStorage, SYNC_BASE_KEY, JSON.stringify({ account: GOOGLE.email, ...data }));
+    } catch (error) {
+        // Storage full: without a last synced copy the next sync keeps every word of both sides.
+        rawRemoveItem.call(localStorage, SYNC_BASE_KEY);
+    }
+    return settingChanged;
+}
+
+function sameContent(remote, data) {
+    const sorted = (settings) => Object.entries(settings || {}).sort(([a], [b]) => (a < b ? -1 : 1));
+    return sameJson(remote.wordLists, data.wordLists) && sameJson(sorted(remote.settings), sorted(data.settings));
+}
+
+function uploadToDrive() {
+    return driveStep(syncNow);
+}
+
 let driveSaveTimer = null;
 
 function scheduleDriveSave() {
@@ -179,7 +320,7 @@ function scheduleDriveSave() {
 }
 
 // Every script saves its settings with localStorage.setItem/removeItem, so watching those two catches them all:
-// the change is stamped (so the newest copy wins) and sent to Drive when it is connected.
+// the change is stamped and sent to Drive when it is connected.
 Storage.prototype.setItem = function (key, value) {
     rawSetItem.call(this, key, value);
     if (this === window.localStorage && isSyncedKey(key)) {
@@ -195,40 +336,9 @@ Storage.prototype.removeItem = function (key) {
     }
 };
 
-// On load: take Drive's copy when it is newer, otherwise send this browser's.
-function syncWithDrive() {
-    return driveStep(syncNow);
-}
-
-async function syncNow() {
-    const id = await findDriveFile();
-    const local = localSnapshot();
-    let remote = null;
-    if (id) {
-        try {
-            remote = await (await driveFetch(`https://www.googleapis.com/drive/v3/files/${id}?alt=media`)).json();
-        } catch (error) {
-            remote = null;
-        }
-    }
-    if (!remote || !(Number(remote.updatedAt) > local.updatedAt)) {
-        // Already inside a queued step: upload directly, not through the queue (it would wait for itself).
-        if (!remote || local.updatedAt > Number(remote.updatedAt)) await uploadNow();
-        return;
-    }
-    let settingChanged = false;
-    for (const [key, value] of Object.entries(remote.settings || {})) {
-        if (!isSyncedKey(key) || key === WORD_LISTS_KEY || typeof value !== "string") continue;
-        if (localStorage.getItem(key) !== value) {
-            rawSetItem.call(localStorage, key, value);
-            settingChanged = true;
-        }
-    }
-    rawSetItem.call(localStorage, WORD_LISTS_KEY, JSON.stringify(Array.isArray(remote.wordLists) ? remote.wordLists : []));
-    rawSetItem.call(localStorage, SYNC_UPDATED_KEY, String(Number(remote.updatedAt)));
-    document.dispatchEvent(new CustomEvent("yabai:word-lists"));
-    // The settings were read when the page started: start again with Drive's, once per tab.
-    if (settingChanged && !sessionStorage.getItem("yabai-drive-reloaded")) {
+// On load: the settings were read when the page started, so start again when Drive changed one, once per tab.
+async function syncWithDrive() {
+    if ((await driveStep(syncNow)) && !sessionStorage.getItem("yabai-drive-reloaded")) {
         sessionStorage.setItem("yabai-drive-reloaded", "1");
         location.reload();
         return;
@@ -314,7 +424,7 @@ function loadWordLists() {
         favorites.name = "Favorites";
         return lists;
     }
-    // Keep the default ID stable across reads. Only an edit should stamp local data as newer than Drive.
+    // Keep the default ID stable across reads.
     let id = "favorites";
     for (let suffix = 2; lists.some((list) => list.id === id); suffix += 1) {
         id = `favorites-${suffix}`;
