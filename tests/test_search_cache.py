@@ -165,14 +165,22 @@ def test_wildcard_results_are_identical_with_the_rank_cache_off(
 
 
 def test_search_api_is_cacheable_only_with_a_data_version(client):
-    """A `dv` request may be cached; the same request without it may not."""
-    response = client.get("/api/search", params={"q": "档案", "limit": 25, "dv": "test"})
+    """A request with this host's `dv` may be cached; without it, or with another version, it may not."""
+    from yabai_search import services
+
+    current = services.search_version()
+    response = client.get("/api/search", params={"q": "档案", "limit": 25, "dv": current})
     assert response.status_code == 200
     assert response.headers["cache-control"].startswith("public, max-age=86400")
 
     plain = client.get("/api/search", params={"q": "档案", "limit": 25})
     assert plain.status_code == 200
     assert "public" not in plain.headers.get("cache-control", "")
+
+    for other in ("", "test", current + "0"):
+        stale = client.get("/api/search", params={"q": "档案", "limit": 25, "dv": other})
+        assert stale.status_code == 200
+        assert "public" not in stale.headers.get("cache-control", "")
 
 
 def test_errors_and_html_are_never_publicly_cached(client):

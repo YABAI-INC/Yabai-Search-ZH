@@ -17,6 +17,7 @@ from django.http import HttpResponse, HttpResponseRedirect, JsonResponse
 
 from accounts import writer
 from scripts.debug import perf as pd
+from yabai_search import services
 
 # Private ranges that may reach the origin without the shared secret: the home
 # LAN and Tailscale.
@@ -288,9 +289,11 @@ class CacheHeadersMiddleware:
         elif (
             path == "/api/search"
             and response.status_code == 200
-            and "dv" in request.GET
+            and request.GET.get("dv") == services.search_version()
         ):
-            # Results are immutable for a given data version + query + page.
+            # Results are immutable for a given data version + query + page. Only this host's own version
+            # counts: during an update another host's page asks for a version this host does not have yet,
+            # and its older answer must not be cached under the new one.
             response["Cache-Control"] = (
                 "public, max-age=86400, stale-while-revalidate=604800"
             )
