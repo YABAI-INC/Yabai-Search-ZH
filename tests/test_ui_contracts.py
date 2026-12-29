@@ -187,7 +187,7 @@ def test_origin_guard_cannot_be_bypassed_with_a_forged_forwarded_for(monkeypatch
 
 
 @pytest.mark.django_db
-@pytest.mark.parametrize("node", ["laptop", "pc", "tabs", "tabs2"])
+@pytest.mark.parametrize("node", ["main", "tabs", "tabs2"])
 def test_public_host_domains_serve_the_page_and_api(node, monkeypatch):
     """https://<node>.yabaisearch.org/?q=直 loads that host's read-only page."""
     from django.test import Client
@@ -212,14 +212,14 @@ def test_public_host_domains_serve_the_page_and_api(node, monkeypatch):
     assert api.json()["query"] == "直"
 
 
-@pytest.mark.parametrize("node", ["laptop", "pc", "tabs", "tabs2"])
+@pytest.mark.parametrize("node", ["main", "tabs", "tabs2"])
 def test_public_host_domains_do_not_open_another_host(node, monkeypatch):
     """A host's public name still only works on that host."""
     from django.test import Client
 
     monkeypatch.setenv("YABAI_ORIGIN_SECRET", "test-secret")
     monkeypatch.setenv("YABAI_REPL_NODE", node)
-    other = "tabs2" if node != "tabs2" else "laptop"
+    other = "tabs2" if node != "tabs2" else "main"
     response = Client().get(
         "/",
         HTTP_HOST=f"{other}.yabaisearch.org",

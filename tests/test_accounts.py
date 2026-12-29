@@ -82,8 +82,8 @@ def test_report_endpoint_is_throttled(web, tmp_path, monkeypatch):
 
 @pytest.fixture
 def host(monkeypatch, tmp_path, settings):
-    """Pretend to be the host called 'laptop' on a multi-host install."""
-    monkeypatch.setenv("YABAI_REPL_NODE", "laptop")
+    """Pretend to be the host called 'main' on a multi-host install."""
+    monkeypatch.setenv("YABAI_REPL_NODE", "main")
     from django.http import HttpResponse
     from yabai_site import middleware
 
@@ -105,8 +105,8 @@ def test_gate_refuses_a_write_without_the_worker_headers(host):
 
 def test_gate_refuses_a_write_meant_for_another_host_or_an_old_epoch(host):
     assert host(_request("/accounts/signup/", x_yabai_writer="tablet", x_yabai_writer_epoch="3")).status_code == 421
-    assert host(_request("/accounts/signup/", x_yabai_writer="laptop", x_yabai_writer_epoch="4")).status_code == 200
-    assert host(_request("/accounts/signup/", x_yabai_writer="laptop", x_yabai_writer_epoch="3")).status_code == 421
+    assert host(_request("/accounts/signup/", x_yabai_writer="main", x_yabai_writer_epoch="4")).status_code == 200
+    assert host(_request("/accounts/signup/", x_yabai_writer="main", x_yabai_writer_epoch="3")).status_code == 421
 
 
 def test_gate_lets_reads_and_logins_through_on_any_host(host):
@@ -269,7 +269,7 @@ def test_redirect_uri_uses_the_public_origin_behind_the_worker(web, google, monk
     from urllib.parse import parse_qs, urlparse
 
     monkeypatch.setenv("YABAI_PUBLIC_ORIGIN", "https://yabaisearch.org/")
-    query = parse_qs(urlparse(web.get("/auth/google/start", HTTP_HOST="laptop.yabaisearch.org")["Location"]).query)
+    query = parse_qs(urlparse(web.get("/auth/google/start", HTTP_HOST="main.yabaisearch.org")["Location"]).query)
     assert query["redirect_uri"] == ["https://yabaisearch.org/auth/google/callback"]
 
 

@@ -1,4 +1,4 @@
-# Tunnel for the laptop's dev copy (port 8001).
+# Tunnel for the desktop's dev copy (port 8001).
 tunnel: 637ddd3b-72de-4843-b2f6-54f4867d6896
 credentials-file: /home/wyatt/.cloudflared/637ddd3b-72de-4843-b2f6-54f4867d6896.json
 

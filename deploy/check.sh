@@ -2,7 +2,7 @@
 # Show which machine answers on each public hostname and how long it took.
 #
 # Usage: ORIGIN_SECRET=... deploy/check.sh
-# ORIGIN_SECRET is needed for laptop. and tablet. (they reject requests
+# ORIGIN_SECRET is needed for main. and tablet. (they reject requests
 # without it). It can also come from deploy/env.local as YABAI_ORIGIN_SECRET.
 set -uo pipefail
 
@@ -37,5 +37,5 @@ probe() {
 echo "writer/timings: $(curl -sS -m 10 https://yabaisearch.org/__probe 2>&1)"
 probe yabaisearch.org
 probe www.yabaisearch.org
-probe laptop.yabaisearch.org
+probe main.yabaisearch.org
 probe dev.yabaisearch.org

@@ -12,7 +12,7 @@ const num = (v, d) => (v === undefined || v === "" || !Number.isFinite(Number(v)
 // All numbers come from [vars] in wrangler.toml; these are the defaults.
 export function config(env = {}) {
   return {
-    hosts: String(env.HOSTS || "laptop,tablet").split(",").map((s) => s.trim()).filter(Boolean),
+    hosts: String(env.HOSTS || "main,tablet").split(",").map((s) => s.trim()).filter(Boolean),
     domain: env.HOST_DOMAIN || "yabaisearch.org",
     writePrefixes: String(env.WRITE_PREFIXES || "/accounts/signup/,/api/account/,/admin/")
       .split(",").map((s) => s.trim()).filter(Boolean),

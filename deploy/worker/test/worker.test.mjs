@@ -7,7 +7,7 @@ import { Coordinator } from "../coordinator.js";
 
 const SECRET = "origin-secret";
 const env0 = {
-  HOSTS: "laptop,tablet", ORIGIN_SECRET: SECRET, REPL_SECRET: "r".repeat(20),
+  HOSTS: "main,tablet", ORIGIN_SECRET: SECRET, REPL_SECRET: "r".repeat(20),
   DEAD_MS: "300", HOLD_MS: "3000", PROBE_MS: "100", HEDGE_MS: "50", WRITE_TIMEOUT_MS: "1000",
 };
 
@@ -32,7 +32,7 @@ function makeEnv(overrides = {}) {
 
 // A fake network. net.down = set of host names that do not answer.
 function fakeNet() {
-  const net = { down: new Set(), log: [], vectors: { laptop: { laptop: 3 }, tablet: { laptop: 3 } } };
+  const net = { down: new Set(), log: [], vectors: { main: { main: 3 }, tablet: { main: 3 } } };
   globalThis.fetch = async (input, init = {}) => {
     const url = new URL(input instanceof Request ? input.url : input);
     const name = url.hostname.split(".")[0];
@@ -56,16 +56,16 @@ test("a signup goes to the writer with its epoch, and sets the read-your-writes 
   const net = fakeNet();
   const res = await worker.fetch(req("/accounts/signup/", { method: "POST", body: "x=1" }), makeEnv());
   assert.equal(res.status, 302);
-  assert.equal(res.headers.get("X-Origin"), "laptop");
+  assert.equal(res.headers.get("X-Origin"), "main");
   assert.match(res.headers.get("Set-Cookie"), /yabai_rw=1/);
-  assert.deepEqual(net.log.at(-1), { name: "laptop", method: "POST", path: "/accounts/signup/", writer: "laptop", epoch: "1" });
+  assert.deepEqual(net.log.at(-1), { name: "main", method: "POST", path: "/accounts/signup/", writer: "main", epoch: "1" });
 });
 
 test("a signup waits while the writer is down, then goes to the new writer", async () => {
   const net = fakeNet();
   const env = makeEnv();
   await worker.fetch(req("/"), env); // warm up: both hosts probed
-  net.down.add("laptop");
+  net.down.add("main");
   const t0 = Date.now();
   const res = await worker.fetch(req("/accounts/signup/", { method: "POST", body: "x=1" }), env);
   const took = Date.now() - t0;
@@ -78,7 +78,7 @@ test("a signup waits while the writer is down, then goes to the new writer", asy
 test("both hosts down: the write waits, then answers 503", async () => {
   const net = fakeNet();
   const env = makeEnv({ HOLD_MS: "800" });
-  net.down.add("laptop").add("tablet");
+  net.down.add("main").add("tablet");
   const t0 = Date.now();
   const res = await worker.fetch(req("/accounts/signup/", { method: "POST", body: "x=1" }), env);
   assert.equal(res.status, 503);
@@ -103,7 +103,7 @@ test("reads use the local host cookie, fall back when it fails, and strip forged
   assert.equal(net.log.at(-1).writer, null);
   net.down.add("tablet");
   res = await worker.fetch(req("/api/search?q=a", { headers: cookie }), env);
-  assert.equal(res.headers.get("X-Origin"), "laptop");
+  assert.equal(res.headers.get("X-Origin"), "main");
 });
 
 test("a login POST is a local request, not a write", async () => {
@@ -120,7 +120,7 @@ test("/__repl/ is never reachable on the public domain; /__control/state needs t
   assert.equal((await worker.fetch(req("/__repl/snapshot"), env)).status, 404);
   assert.equal((await worker.fetch(req("/__control/state"), env)).status, 403);
   const ok = await worker.fetch(req("/__control/state", { headers: { "X-Origin-Secret": SECRET } }), env);
-  assert.deepEqual(await ok.json(), { writer: "laptop", epoch: 1, url: "https://laptop.yabaisearch.org" });
+  assert.deepEqual(await ok.json(), { writer: "main", epoch: 1, url: "https://main.yabaisearch.org" });
 });
 
 test("an offline non-writer host does not shorten the probe delay, but a failing writer does", async () => {
@@ -129,7 +129,7 @@ test("an offline non-writer host does not shorten the probe delay, but a failing
   net.down.add("tablet"); // a second host is switched off; the writer is healthy
   await worker.fetch(req("/"), env);
   assert.equal(env.__dobj.alarmDelay(), 15000);
-  net.down.add("laptop"); // now the writer itself is failing
+  net.down.add("main"); // now the writer itself is failing
   await env.__dobj.tick();
   assert.equal(env.__dobj.alarmDelay(), 10000);
 });
@@ -139,8 +139,8 @@ test("/__probe times each host and names the writer", async () => {
   net.down.add("tablet");
   const body = await (await worker.fetch(req("/__probe"), makeEnv())).json();
   assert.equal(body.t.tablet, null);
-  assert.equal(typeof body.t.laptop, "number");
-  assert.equal(body.writer, "laptop");
+  assert.equal(typeof body.t.main, "number");
+  assert.equal(body.writer, "main");
 });
 
 test("a search with a data version is answered from the edge cache the second time", async () => {

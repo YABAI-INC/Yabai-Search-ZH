@@ -96,7 +96,7 @@ def test_settings_are_per_user(user, staff):
 
 
 def test_repeated_signup_post_logs_in_instead_of_failing(web):
-    """The Worker may deliver a signup twice (laptop wrote, then a 502, then tablet)."""
+    """The Worker may deliver a signup twice (main wrote, then a 502, then tablet)."""
     data = {"username": "twice", "password1": PASSWORD, "password2": PASSWORD}
     assert web.post("/accounts/signup/", data).status_code == 302
     web.post("/accounts/logout/")

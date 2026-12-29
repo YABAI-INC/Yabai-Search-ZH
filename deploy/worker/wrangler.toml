@@ -22,9 +22,9 @@ new_sqlite_classes = ["Coordinator"]
 
 [vars]
 # Every machine that can host. Each needs a tunnel named <name>.<HOST_DOMAIN>
-# (laptop.yabaisearch.org, ...) and the same name as its deploy/run.sh role.
+# (main.yabaisearch.org, ...) and the same name as its deploy/run.sh role.
 # The first one is the writer on a brand new install.
-HOSTS = "laptop,tabs,tabs2,pc"
+HOSTS = "main,tabs,tabs2"
 HOST_DOMAIN = "yabaisearch.org"
 # Unsafe requests under these paths are writes (the admin path must match
 # DJANGO_ADMIN_PATH if you changed it).

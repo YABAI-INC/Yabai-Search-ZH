@@ -33,6 +33,11 @@ export class Coordinator {
       if (saved && saved.s && this.cfg.hosts.includes(saved.s.writer)) {
         this.s = saved.s;
         this.health = saved.health || {};
+      } else if (saved && saved.s && Number.isFinite(saved.s.epoch)) {
+        // The writer left HOSTS (renamed or removed): start over with the first host, but keep
+        // counting epochs up. Hosts refuse an epoch lower than one they have seen, so starting
+        // again at 1 would make every write fail with "stale epoch".
+        this.s = { ...initialState(this.cfg), epoch: saved.s.epoch + 1 };
       }
     });
   }

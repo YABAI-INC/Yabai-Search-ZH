@@ -2,11 +2,11 @@
 # Pull the latest code on a serving machine and restart its app.
 # If the new version does not answer a health check, go back to the old one.
 #
-# Usage: deploy/update.sh <role> [checkout]      role = laptop | tablet
+# Usage: deploy/update.sh <role> [checkout]      role = main | tablet
 # Run it inside that machine's clone (release.sh does this for you).
 set -euo pipefail
 
-ROLE="${1:?usage: update.sh laptop|tablet}"
+ROLE="${1:?usage: update.sh main|tablet}"
 ROOT="$(cd "${2:-$(dirname "$0")/..}" && pwd)"
 cd "$ROOT"
 
@@ -33,11 +33,17 @@ fi
 
 # Reload the supervisor's environment on systemd hosts. On Termux the
 # launcher is already running under the boot script.
+# NixOS hosts run the app as yabai-search-<role> (programs/yabai-search-main in /etc/nixos);
+# other systemd hosts use deploy/systemd/yabai-app@.service.
 restart() {
-    if [ "$ROLE" = laptop ] &&
-        [ "$(systemctl --user show yabai-app@laptop.service -p LoadState --value 2>/dev/null)" = loaded ]; then
-        systemctl --user restart yabai-app@laptop.service
-    elif [ -f deploy/run/gunicorn.pid ] && kill -0 "$(cat deploy/run/gunicorn.pid)" 2>/dev/null; then
+    local unit
+    for unit in "yabai-search-$ROLE.service" "yabai-app@$ROLE.service"; do
+        if [ "$(systemctl --user show "$unit" -p LoadState --value 2>/dev/null)" = loaded ]; then
+            systemctl --user restart "$unit"
+            return
+        fi
+    done
+    if [ -f deploy/run/gunicorn.pid ] && kill -0 "$(cat deploy/run/gunicorn.pid)" 2>/dev/null; then
         kill "$(cat deploy/run/gunicorn.pid)"
     fi
 }

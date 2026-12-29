@@ -5,7 +5,7 @@ tunnel: __TUNNEL_ID__
 credentials-file: __CREDENTIALS_FILE__
 
 ingress:
-  # Replication between hosts (port 8765); see laptop.yml.
+  # Replication between hosts (port 8765); see main.yml.
   - hostname: __HOST__.yabaisearch.org
     path: ^/__repl/
     service: http://127.0.0.1:8765

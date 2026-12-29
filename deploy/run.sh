@@ -1,16 +1,16 @@
 #!/usr/bin/env bash
 # Keep the app running, restarting it whenever it exits.
 #
-# Usage: deploy/run.sh <role>      role = laptop | tablet | tabs | tabs2 | tabs5e | galaxy-tab-s | galaxy-tab-s2 | dev
+# Usage: deploy/run.sh <role>      role = main | tablet | tabs | tabs2 | tabs5e | galaxy-tab-s | galaxy-tab-s2 | dev
 #
-# laptop and the tablets run behind the shared-secret gate
+# main and the tablets run behind the shared-secret gate
 # (OriginSecretMiddleware, active when YABAI_ORIGIN_SECRET is set) on port 8000.
 # dev runs without that gate on port 8001 (protect it with Cloudflare Access
 # instead). Settings per machine go in deploy/env.local (not in git);
 # DJANGO_SECRET_KEY is required.
 set -u
 
-ROLE="${1:?usage: run.sh laptop|tablet|tabs|tabs2|tabs5e|galaxy-tab-s|galaxy-tab-s2|dev}"
+ROLE="${1:?usage: run.sh main|tablet|tabs|tabs2|tabs5e|galaxy-tab-s|galaxy-tab-s2|dev}"
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
 
@@ -27,7 +27,7 @@ case "$ROLE" in
         # The dev copy sits behind Cloudflare Access, not the Worker's secret.
         unset YABAI_ORIGIN_SECRET
         ;;
-    laptop | tablet | tabs | tabs2 | tabs5e | galaxy-tab-s | galaxy-tab-s2)
+    main | tablet | tabs | tabs2 | tabs5e | galaxy-tab-s | galaxy-tab-s2)
         PORT="${PORT:-8000}"
         ;;
     *)
@@ -70,7 +70,7 @@ if [ -z "${YABAI_SERVED_BY:-}" ]; then
 fi
 export YABAI_SERVED_BY
 
-# Pick the interpreter: the project's .venv first (what the laptop services
+# Pick the interpreter: the project's .venv first (what the main host services
 # use, and it works outside nix develop), then uv, then plain python (Termux).
 if [ -x .venv/bin/python ]; then
     LAUNCH=(.venv/bin/python -m gunicorn)

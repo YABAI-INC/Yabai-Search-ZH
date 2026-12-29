@@ -100,7 +100,7 @@ class Config:
         self.secret = env.get("YABAI_REPL_SECRET") or ""
         self.bind = env.get("YABAI_REPL_BIND") or "127.0.0.1"
         self.port = int(env.get("YABAI_REPL_PORT") or 8765)
-        self.priority = (env.get("YABAI_REPL_PRIORITY") or "laptop").strip()
+        self.priority = (env.get("YABAI_REPL_PRIORITY") or "main").strip()
         self.interval = float(env.get("YABAI_REPL_INTERVAL") or 10)
         self.db_path = Path(
             env.get("DJANGO_DB_PATH") or (BASE_DIR / "data" / "accounts.sqlite3")
@@ -116,7 +116,7 @@ class Config:
 
     def validate(self, need_peer: bool = True) -> None:
         if not _NODE_RE.match(self.node):
-            raise ReplicationError("YABAI_REPL_NODE must be lowercase letters/digits, e.g. laptop")
+            raise ReplicationError("YABAI_REPL_NODE must be lowercase letters/digits, e.g. main")
         if not self.secret or len(self.secret) < 16:
             raise ReplicationError("YABAI_REPL_SECRET must be set (16+ characters)")
         if need_peer and not (self.control_url or self.peer_url):

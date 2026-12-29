@@ -64,7 +64,7 @@ RETRY_WINDOW = timedelta(minutes=2)
 def _repeat_of_signup(request):
     """The account just created by this same POST, if this is a repeat of it.
 
-    The Worker can send a POST to the tablet after the laptop already handled it
+    The Worker can send a POST to the tablet after the main host already handled it
     (a 502 after the app wrote). The second attempt would fail with "username
     taken" although the account exists. Same username + same password + created
     within two minutes is treated as that repeat. Wrong passwords count against the

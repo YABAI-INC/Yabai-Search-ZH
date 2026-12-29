@@ -75,7 +75,7 @@ _OWN_HOST_COMPUTE_POSTS = ("/api/annotate", "/api/convert-batch")
 def _is_own_host_page(request) -> bool:
     """True for a read of this machine's own <node>.yabaisearch.org name.
 
-    YABAI_REPL_NODE is the role from deploy/run.sh (laptop, pc, tabs, tabs2).
+    YABAI_REPL_NODE is the role from deploy/run.sh (main, tabs, tabs2).
     Each host tunnel is reachable directly at that name, but it has no Worker
     secret. Allowing GET/HEAD lets you open and pin a host page directly, and the two read-only POSTs the
     page itself makes (_OWN_HOST_COMPUTE_POSTS); everything else still needs the Worker or a private-network connection.

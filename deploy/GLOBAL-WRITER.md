@@ -5,7 +5,7 @@ Only ONE host, the global writer, may change accounts. Everything runs through
 Cloudflare (no Tailscale).
 
 Jargon used below:
-- **Host**: one machine running the app plus a tunnel (laptop, tablet, pc...).
+- **Host**: one machine running the app plus a tunnel (main, tablet...).
 - **Writer / global host**: the one host allowed to write accounts.
 - **Local host**: the host that answers a visitor's searches (can differ per visitor).
 - **Epoch**: a counter that goes up each time the writer changes.
@@ -23,7 +23,7 @@ visitor ---> Cloudflare Worker (yabaisearch.org)
                +--> Durable Object "Coordinator"  (one instance, the referee)
                |       probes every host, applies the rules, bumps the epoch
                |
-               +--> laptop.yabaisearch.org  --tunnel--> laptop   :8000 app, :8765 replication
+               +--> main.yabaisearch.org  --tunnel--> main   :8000 app, :8765 replication
                +--> tablet.yabaisearch.org  --tunnel--> tablet   :8000 app, :8765 replication
 
 replicas ---> GET yabaisearch.org/__control/state  (who is the writer?)
@@ -56,7 +56,7 @@ Notes on the clocks:
 - "Fully caught up" means the two hosts' version vectors are equal (the write
   counters kept inside each accounts database). If the old writer is too slow to
   answer the check, the move waits and the dead rule decides.
-- Any move, including a failover, restarts the 30 min lock, so a laptop that comes
+- Any move, including a failover, restarts the 30 min lock, so a main host that comes
   back cannot take the role back for 30 min unless the new writer turns slow.
 - The 10 s dead clock starts at the first failed probe. A signup that fails to
   reach the writer starts the clock itself, so a visitor waits at most about 10 s.
@@ -105,7 +105,7 @@ Existing database sessions stop working once (everyone logs in again).
   `data/replication-archive/` and can be recovered with
   `python -m accounts.replication salvage <file>`.
 - A host that boots asks who the writer is before serving (`run.sh`), so a
-  returning laptop catches up from the tablet first.
+  returning main catches up from the tablet first.
 
 Limits to know about:
 - A write that reached the old writer less than 10 s before it died is lost from
@@ -142,10 +142,10 @@ already has `yabaisearch.org`.
    cloudflared tunnel route dns yabai-<name> <name>.yabaisearch.org
    ```
    Put the tunnel ID in `deploy/cloudflared/<name>.yml`. Keep the two ingress
-   entries (the `/__repl/` one first). The existing laptop, tablet and pc files
+   entries (the `/__repl/` one first). The existing main and tablet files
    are already updated. Use the same name in `HOSTS`.
 3. **Worker settings.** In `deploy/worker/wrangler.toml` set `HOSTS` (for example
-   `"laptop,tablet,pc"`) and check `HOST_DOMAIN`. The first host listed is the
+   `"main,tablet"`) and check `HOST_DOMAIN`. The first host listed is the
    writer on a brand new install.
 4. **Deploy the Worker and the Durable Object together:**
    ```
@@ -162,9 +162,9 @@ already has `yabaisearch.org`.
    - Settings, Bindings: `COORDINATOR` (Durable Object, class `Coordinator`).
    - Settings, Variables and Secrets: the `[vars]` plus the two secrets.
    - Durable Objects tab: one `Coordinator` object appears after the first request.
-   - Observability, Logs: look for `writer laptop -> tablet (dead), epoch 2`.
+   - Observability, Logs: look for `writer main -> tablet (dead), epoch 2`.
 6. **Optional hardening.** Add a WAF custom rule on hostnames
-   `laptop.yabaisearch.org`, `tablet.yabaisearch.org`, `pc.yabaisearch.org` that
+   `main.yabaisearch.org`, `tablet.yabaisearch.org` that
    blocks requests when the header `X-Origin-Secret` is missing. It is a second
    lock in front of the app's own check. `dev.yabaisearch.org` stays behind
    Cloudflare Access.

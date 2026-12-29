@@ -3,7 +3,7 @@
 
     python3 scripts/start.py                       # restart local website services and check the dev app
     python3 scripts/start.py --port 8002           # another port, for example next to the running dev service
-    python3 scripts/start.py --role laptop         # start or restart the laptop app, then check port 8000
+    python3 scripts/start.py --role main         # start or restart the main app, then check port 8000
     python3 scripts/start.py --foreground          # start a standalone app on a free port
     python3 scripts/start.py --debug               # gunicorn debug logging and an access log line per request
     python3 scripts/start.py --regenerate          # bring stale generated files up to date first
@@ -70,10 +70,10 @@ def who_holds(port: int) -> str:
         text = f"{owner.group(1)} (pid {owner.group(2)})" if owner else line.strip() or "unknown process"
     except Exception:
         text = "unknown process"
-    for unit in ("yabai-app@dev", "yabai-app@laptop"):
+    for unit in ("yabai-search-dev", "yabai-search-main", "yabai-app@dev", "yabai-app@main"):
         try:
             if subprocess.run(["systemctl", "--user", "is-active", unit], capture_output=True, text=True, timeout=5).stdout.strip() == "active":
-                if (unit.endswith("dev") and port == 8001) or (unit.endswith("laptop") and port == 8000):
+                if (unit.endswith("dev") and port == 8001) or (unit.endswith("main") and port == 8000):
                     text += f"; this is the systemd unit {unit}"
         except Exception:
             pass
@@ -81,19 +81,26 @@ def who_holds(port: int) -> str:
 
 
 def website_units(role: str) -> list[str]:
-    """Return the installed app and any running local Yabai web services for one restart."""
-    requested = f"yabai-app@{role}.service"
+    """Return the installed app and any running local Yabai web services for one restart.
+
+    NixOS machines name the units yabai-search-<role>[-tunnel] (/etc/nixos/programs/yabai-search-*);
+    others use the deploy/systemd templates yabai-app@<role> and yabai-tunnel@<role>."""
     command = ["systemctl", "--user"]
     try:
-        state = subprocess.run(
-            [*command, "show", requested, "--property=LoadState", "--value"],
-            capture_output=True, text=True, timeout=5, check=True,
-        )
-        if state.stdout.strip() != "loaded":
+        requested = ""
+        for candidate in (f"yabai-search-{role}.service", f"yabai-app@{role}.service"):
+            state = subprocess.run(
+                [*command, "show", candidate, "--property=LoadState", "--value"],
+                capture_output=True, text=True, timeout=5, check=True,
+            )
+            if state.stdout.strip() == "loaded":
+                requested = candidate
+                break
+        if not requested:
             return []
         services = subprocess.run(
             [*command, "list-units", "--all", "--plain", "--full", "--no-legend",
-             "yabai-app@*.service", "yabai-tunnel@*.service"],
+             "yabai-search-*.service", "yabai-app@*.service", "yabai-tunnel@*.service"],
             capture_output=True, text=True, timeout=5, check=True,
         )
     except (OSError, subprocess.SubprocessError):
@@ -101,6 +108,8 @@ def website_units(role: str) -> list[str]:
     units = {requested}
     for line in services.stdout.splitlines():
         fields = line.split(maxsplit=3)
+        if fields and fields[0] == "yabai-search-tray.service":
+            continue  # the tray icon, not a web service
         if len(fields) >= 3 and fields[2] in {"active", "activating", "reloading", "refreshing"}:
             units.add(fields[0])
     return sorted(units)
@@ -108,7 +117,7 @@ def website_units(role: str) -> list[str]:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--role", default="dev", help="deploy/run.sh role: dev (default), laptop, tablet, ... (names the host)")
+    parser.add_argument("--role", default="dev", help="deploy/run.sh role: dev (default), main, tablet, ... (names the host)")
     parser.add_argument("--port", type=int, help="port to listen on (default: PORT in env.local, else 8001 for dev, 8000 otherwise)")
     parser.add_argument("--bind", help="bind address (default 127.0.0.1; 0.0.0.0 reaches it over the LAN)")
     parser.add_argument("--threads", type=int, help="gunicorn threads (default 8)")
