@@ -120,7 +120,7 @@ def test_wiktionary_gloss_keeps_its_source_after_spelling_conversion(monkeypatch
     monkeypatch.setattr(db, "_definition_flags", lambda entries, words, selected: ([True], [True]))
 
     row, = db._source_gloss_entries("test")
-    assert row["traditional"] == ("貫眾" if legacy else "貫衆")
+    assert row["traditional"] == "貫眾"
     japanese, = rank([row.copy()], {"jpwiktionary", "ja_ai"}, "test", taiwan=False)
     english, = rank([row.copy()], {"wiktionary"}, "test", taiwan=False)
 

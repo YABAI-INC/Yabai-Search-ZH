@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Write the Japanese AI dictionary (`ja.csv`) for every headword of every dictionary, with OpenCode's free models.
+"""Write the Japanese AI dictionary (`ja_v1.csv`) for every headword of every dictionary, with OpenCode's free models.
 
 How it works (JAPANESE.md beside this script has the generation notes and rules):
 
@@ -20,12 +20,12 @@ prompt. (Denying the tools instead removes them from the request, and the free s
 
 Every model in MODELS makes its own complete dictionary, one after the other in each run (each until its own
 quota is gone). Queues and per-model exports live under `archives/ai-dictionaries/ja/`, logs under `archives/logs/`.
-The shared production export is `data/ai-dictionaries/ja/ja.csv`.
+The shared production export is `data/ai-dictionaries/ja/ja_v1.csv`.
 
     python3 scripts/ai-dictionaries/translate_ja.py               # work until the quota runs out
     python3 scripts/ai-dictionaries/translate_ja.py --status      # progress, tokens, quota state
     python3 scripts/ai-dictionaries/translate_ja.py --batches 1   # one batch (testing)
-    python3 scripts/ai-dictionaries/translate_ja.py --export      # rewrite ja.csv only
+    python3 scripts/ai-dictionaries/translate_ja.py --export      # rewrite ja_v1.csv only
     python3 scripts/ai-dictionaries/translate_ja.py --redo 得 行  # put words back in the queue
 """
 
@@ -57,14 +57,14 @@ from runlog import Log  # noqa: E402
 DICTS = ROOT / "data" / "dictionary-databases"
 GENERATED = ROOT / "data" / "generated-indexes-optimizations"
 DEFAULT_WORK_DIR = ROOT / "archives" / "ai-dictionaries" / "ja"
-PRODUCTION_CSV = ROOT / "data" / "ai-dictionaries" / "ja" / "ja.csv"
+PRODUCTION_CSV = ROOT / "data" / "ai-dictionaries" / "ja" / "ja_v1.csv"
 JA_DIR = DEFAULT_WORK_DIR
 STOP_FILE = JA_DIR / "STOP"  # `touch` it to end a run after the current batch
 ONLY_WORDS: list[str] = []  # --words: a benchmark works only on these (in this order), in --bench-dir
 
 # Every free model makes its OWN complete dictionary (maintainer's request 2026-11-25: try every free model after
 # each reset, DeepSeek first, then beam, then the rest). Each model drafts AND reviews its own rows and has its own
-# folder, queue and ja.csv. The free quota is counted per model, so a run works with one model until its quota is
+# folder, queue and ja_v1.csv. The free quota is counted per model, so a run works with one model until its quota is
 # gone, then with the next. The list is read from `opencode models` at every run (every name ending in "-free"),
 # so new free models join by themselves; FIRST_MODELS only sets the order.
 FIRST_MODELS = ["opencode-go/beam-free"]
@@ -77,7 +77,7 @@ GO_MODELS = {"opencode-go/deepseek-v4.1-flash"}
 SKIP_MODELS = {"opencode/deepseek-v4.1-flash-free", "opencode/beam-free"}
 # Models that continue another model's dictionary (same model, other provider): {model: folder}.
 # GLM, Codex and Claude share the production queue and export. Every word records
-# the model that wrote it (words.model, the 7th column of ja.csv). Any other model gets a folder of its own again.
+# the model that wrote it (words.model, the 7th column of ja_v1.csv). Any other model gets a folder of its own again.
 SAME_DICTIONARY = {"opencode-go/glm-5.3-flash": ".", "codex/gpt-6-luna": ".", "claude/haiku": "."}
 # Models run in "subagent mode" (maintainer, 2026-11-26: beam should use subagents as much as possible): one
 # `opencode run` whose main agent starts SUBAGENT_GROUPS subagents in parallel, each doing one normal batch.
@@ -87,7 +87,7 @@ MODELS = FIRST_MODELS
 MODEL = MODELS[0]
 OUT_DIR = JA_DIR / "deepseek-v4.1-flash-free"
 WORK_DB = OUT_DIR / "work.sqlite"
-CSV_PATH = OUT_DIR / "ja.csv"
+CSV_PATH = OUT_DIR / "ja_v1.csv"
 
 
 def model_slug(model: str) -> str:
@@ -105,7 +105,7 @@ def use_model(model: str) -> None:
     MODEL = model
     OUT_DIR = JA_DIR / model_slug(model)
     WORK_DB = OUT_DIR / "work.sqlite"
-    CSV_PATH = PRODUCTION_CSV if OUT_DIR == DEFAULT_WORK_DIR else OUT_DIR / "ja.csv"
+    CSV_PATH = PRODUCTION_CSV if OUT_DIR == DEFAULT_WORK_DIR else OUT_DIR / "ja_v1.csv"
 FIX_TIMEOUT = 600  # seconds for a fix call
 CALL_TIMEOUT = 900  # seconds for one opencode call; a hung call is killed and retried
 MAX_ATTEMPTS = 3  # a word whose batch failed this many times is set aside as "failed"
@@ -227,10 +227,10 @@ def build_worklist(db: sqlite3.Connection, log: Log) -> None:
     # give it the OpenCC traditional form instead, so column 1 can show it.
     from opencc import OpenCC  # noqa: PLC0415 (only importable inside the project environment)
 
-    s2t = OpenCC("s2t").convert
+    s2tw = OpenCC("s2tw").convert  # Taiwan spellings, as on the site
     for simp, ts in trads.items():
-        if ts == [simp] and s2t(simp) != simp and CJK.match(s2t(simp)):
-            trads[simp] = [s2t(simp)]
+        if ts == [simp] and s2tw(simp) != simp and CJK.match(s2tw(simp)):
+            trads[simp] = [s2tw(simp)]
     rows = []
     for simp, ts in trads.items():
         if ONLY_WORDS and simp not in ONLY_WORDS:
@@ -1150,7 +1150,7 @@ def main() -> int:
     ap.add_argument("--minutes", type=float, default=0, help="start no new batch after N minutes per model")
     ap.add_argument("--batches", type=int, default=0, help="stop after N batches per model (0 = until its quota runs out)")
     ap.add_argument("--status", action="store_true")
-    ap.add_argument("--export", action="store_true", help="only rewrite ja.csv")
+    ap.add_argument("--export", action="store_true", help="only rewrite ja_v1.csv")
     ap.add_argument("--redo", nargs="+", metavar="WORD", help="put these words back in the queue")
     ap.add_argument("--retry-failed", action="store_true", help="put every failed word back in the queue")
     ap.add_argument("--ignore-quota-wait", action="store_true", help="try now even if the quota was used up")

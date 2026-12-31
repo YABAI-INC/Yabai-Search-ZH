@@ -163,7 +163,12 @@ def build(output: Path) -> None:
     # A source that spells a headword in simplified characters only (Baidu, many Wikipedia titles) must still be found
     # by its traditional spelling: the traditional column of such a row holds the converted word, as CEDICT's does.
     # One OpenCC call over the whole batch is far faster than one per word.
-    plain = [word for word, _marked, _source, simplified in kept if simplified == word]
+    # A word MOE lists is traditional as it stands (后土), so it is never converted.
+    official = {
+        word for source in sources if db._SOURCE_TRAITS.get(source["anchor"], {}).get("script") == "traditional"
+        for (word,) in db._scan(source, "listed_words")
+    }
+    plain = [word for word, _marked, _source, simplified in kept if simplified == word and word not in official]
     converted: dict[str, str] = {}
     if plain:
         batch = db.to_traditional("\n".join(plain)).split("\n")

@@ -31,7 +31,10 @@ _S2T = None
 
 
 def _standard_form(char: str) -> str:
-    """The traditional (Taiwan standard) form of one character: 万 -> 萬, 唇 -> 脣 (OpenCC s2t)."""
+    """OpenCC's standard traditional form of one character: 万 -> 萬, 唇 -> 脣.
+
+    Deliberately s2t, not the s2tw used for display: MOE lists "lips" under 脣, and s2tw keeps 唇.
+    """
     global _S2T
     if _S2T is None:
         from opencc import OpenCC  # noqa: PLC0415 (only needed when a reading is checked)

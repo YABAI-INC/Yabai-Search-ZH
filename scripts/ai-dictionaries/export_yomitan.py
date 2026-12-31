@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build a Yomitan dictionary ZIP from ja.csv beside this script or in the current directory.
+"""Build a Yomitan dictionary ZIP from ja_v1.csv beside this script or in the current directory.
 
 Run `python3 export_yomitan.py` to write the ZIP to the current directory.
 Pass a CSV path as a positional argument (as a file launcher would) to write the ZIP next to that file.
@@ -7,7 +7,7 @@ The CSV's pinyin is kept as written. Pass --db to export the site's readings wit
 Yomitan format 3: index.json plus term_bank_N.json files, each row
 [term, reading, definition tags, deinflection rules, score, [definitions], sequence, term tags].
 - One row per spelling (simplified and traditional) and reading, its senses as the definitions.
-- score: higher for more frequent words (ja.csv's order), so Yomitan lists common
+- score: higher for more frequent words (ja_v1.csv's order), so Yomitan lists common
   words first.
 - sequence: shared by the spellings of one word, so Yomitan can merge them.
 """
@@ -66,20 +66,20 @@ def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     source = ap.add_mutually_exclusive_group()
     source.add_argument("csv", nargs="?", type=Path, help="CSV to export beside the input file")
-    source.add_argument("--input", type=Path, help="CSV path (default: ja.csv)")
+    source.add_argument("--input", type=Path, help="CSV path (default: ja_v1.csv)")
     source.add_argument("--db", type=Path, help="optionally read a site dictionary SQLite database")
     ap.add_argument("--out", type=Path)
     args = ap.parse_args()
 
-    csv_path = Path("ja.csv")
+    csv_path = Path("ja_v1.csv")
     if not csv_path.is_file():
-        csv_path = Path(__file__).with_name("ja.csv")
+        csv_path = Path(__file__).with_name("ja_v1.csv")
     if not csv_path.is_file():
-        project_csv = csv_path.parent / "../../data/ai-dictionaries/ja/ja.csv"
+        project_csv = csv_path.parent / "../../data/ai-dictionaries/ja/ja_v1.csv"
         if project_csv.is_file():
             csv_path = project_csv
     records = database_senses(args.db) if args.db else csv_senses(args.csv or args.input or csv_path)
-    out = args.out or (args.csv.parent if args.csv else Path.cwd()) / "ja_ai-yomitan.zip"
+    out = args.out or (args.csv.parent if args.csv else Path.cwd()) / "ja_ai_v1-yomitan.zip"
     words: dict[str, tuple[str, dict[str, list[str]]]] = {}
     sense_count = 0
     for word, simplified, reading, text in records:
@@ -97,7 +97,7 @@ def main() -> int:
 
     today = datetime.date.today().isoformat()
     index = {
-        "title": "日本語 (AI生成)",
+        "title": "日本語 V1 (AI生成)",
         "revision": f"yabai-ja-ai-{today}",
         "format": 3,
         "sequenced": True,

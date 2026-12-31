@@ -224,8 +224,8 @@ def main() -> int:
                 ([str(p) for p in sorted(dicts.glob("*.sqlite"))], "data/dictionary-databases"),
                 ([str(dicts / "moe-taiwan" / "moe.sqlite")], "data/dictionary-databases/moe-taiwan"),
                 ([str(dicts / "baidu" / "baidu_clean.sqlite")], "data/dictionary-databases/baidu"),
-                ([str(p) for p in (data / "ai-dictionaries" / "ja").glob("ja_ai.sqlite")], "data/ai-dictionaries/ja"),
-                ([str(p) for p in (data / "ai-dictionaries" / "en").glob("en_ai.sqlite")], "data/ai-dictionaries/en"),
+                ([str(p) for p in (data / "ai-dictionaries" / "ja").glob("ja_ai_v1.sqlite")], "data/ai-dictionaries/ja"),
+                ([str(p) for p in (data / "ai-dictionaries" / "en").glob("en_ai_v1.sqlite")], "data/ai-dictionaries/en"),
                 ([str(p) for p in (data / "dl-base-dictionaries" / "cedict_userdict.txt", data / "dl-base-dictionaries" / "cedict_userdict.version") if p.exists()], "data/dl-base-dictionaries"),
                 ([str(p) for p in sorted(gen.glob("*.sqlite"))] + [str(gen / "segmenter.pickle")], "data/generated-indexes-optimizations"),
             ]

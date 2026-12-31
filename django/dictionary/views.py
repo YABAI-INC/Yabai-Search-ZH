@@ -444,7 +444,7 @@ def api_convert(request):
     if not text:
         return _json({"simplified": "", "traditional": ""})
     return _json(
-        {"simplified": db.to_simplified(text), "traditional": db.to_traditional(text)}
+        {"simplified": db.to_simplified(text), "traditional": db.fill_traditional(text)}
     )
 
 
@@ -468,7 +468,7 @@ def api_convert_batch(request):
             "results": [
                 {
                     "simplified": db.to_simplified(text),
-                    "traditional": db.to_traditional(text),
+                    "traditional": db.fill_traditional(text),
                 }
                 if text
                 else {"simplified": "", "traditional": ""}

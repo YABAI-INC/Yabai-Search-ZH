@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build data/ai-dictionaries/ja/ja_ai.sqlite, the site's "日本語 (AI生成)" dictionary, from ja.csv.
+"""Build data/ai-dictionaries/ja/ja_ai_v1.sqlite, the site's "日本語 V1 (AI生成)" dictionary, from ja_v1.csv.
 
 The CSV is made by scripts/ai-dictionaries/translate_ja.py (see scripts/ai-dictionaries/JAPANESE.md): one sense per line,
 fields separated by "; ": headword `简 [繁]`, alternate forms, reading, other readings, Japanese definition,
@@ -8,7 +8,7 @@ pages exist under either), each with its own senses, so a search by either spell
 
 Usage (from the project root):
     uv run python scripts/download-dictionaries/import_ja_ai.py
-    uv run python scripts/download-dictionaries/import_ja_ai.py /path/to/ja.csv
+    uv run python scripts/download-dictionaries/import_ja_ai.py /path/to/ja_v1.csv
 """
 
 from __future__ import annotations
@@ -22,7 +22,7 @@ import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-DEFAULT_INPUT = ROOT / "data" / "ai-dictionaries" / "ja" / "ja.csv"
+DEFAULT_INPUT = ROOT / "data" / "ai-dictionaries" / "ja" / "ja_v1.csv"
 CEDICT_DB = ROOT / "data" / "dictionary-databases" / "cedict.sqlite"
 sys.path.insert(0, str(ROOT))
 from yabai_search import db  # noqa: E402
@@ -38,6 +38,39 @@ def cedict_syllables() -> set[str]:
                 for token in (pinyin or "").split()} - {""}
     finally:
         connection.close()
+
+
+def cedict_pairs() -> set[tuple[str, str]]:
+    """Every (traditional, simplified) pair of CC-CEDICT."""
+    connection = sqlite3.connect(f"file:{CEDICT_DB}?mode=ro", uri=True)
+    try:
+        return set(connection.execute("SELECT traditional, simplified FROM entries"))
+    finally:
+        connection.close()
+
+
+def official_traditional() -> set[str]:
+    """Every traditional spelling a human-made dictionary itself lists; these are kept as they are."""
+    connection = sqlite3.connect(f"file:{CEDICT_DB}?mode=ro", uri=True)
+    try:
+        words = {w for (w,) in connection.execute(
+            "SELECT traditional FROM entries UNION SELECT variant_trad FROM forms")}
+    finally:
+        connection.close()
+    either: set[str] = set()  # from dictionaries that list both scripts without saying which is which
+    for source in db._SOURCE_QUERIES:
+        if source["anchor"].endswith("_ai") or source["anchor"] == db.BACKBONE_ANCHOR:
+            continue
+        listed = {w for (w,) in db._scan(source, "listed_words") if w}
+        if db._SOURCE_TRAITS.get(source["anchor"], {}).get("script") == "traditional":
+            words |= listed
+        else:
+            either |= listed
+    ordered = [w for w in either - words if "\n" not in w]
+    simplified = db._opencc("t2s").convert("\n".join(ordered)).split("\n")
+    assert len(simplified) == len(ordered)
+    return words | {w for w, s in zip(ordered, simplified) if s != w}
+
 
 SCHEMA = """
 DROP TABLE IF EXISTS headwords;
@@ -67,8 +100,8 @@ CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT);
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     source = parser.add_mutually_exclusive_group()
-    source.add_argument("csv", nargs="?", type=Path, help="the ja.csv to import")
-    source.add_argument("--input", type=Path, help="the ja.csv to import")
+    source.add_argument("csv", nargs="?", type=Path, help="the ja_v1.csv to import")
+    source.add_argument("--input", type=Path, help="the ja_v1.csv to import")
     parser.add_argument("--db", type=Path, default=db.JA_AI_DB_PATH)
     args = parser.parse_args()
     args.db.parent.mkdir(parents=True, exist_ok=True)
@@ -99,6 +132,9 @@ def build(source: Path, output: Path, anchor: str = "ja_ai", sense_text=japanese
     words: dict[str, tuple[str, str, list[tuple[str, str]]]] = {}
     bad = 0
     syllables = cedict_syllables()
+    official = official_traditional()
+    cedict = cedict_pairs()
+    taiwan = db._opencc("t2tw").convert  # only variant characters (裏 -> 裡), never 后 -> 後
     with source.open(encoding="utf-8") as handle:
         for line in handle:
             fields = [field.strip() for field in line.rstrip("\n").split(";")]
@@ -108,6 +144,11 @@ def build(source: Path, output: Path, anchor: str = "ja_ai", sense_text=japanese
                 continue
             simp, trad = fields[0].split(" [", 1)
             trad = trad.rstrip("]")
+            if trad not in official:  # made by a converter: use Taiwan's characters (吃, 裡, 為, not 喫, 裏, 爲)
+                trad = db.to_traditional(simp)
+            elif (taiwan(trad), simp) in cedict or (taiwan(trad) in official and (trad, simp) not in cedict):
+                # Both spellings are official (這裏, 這裡): take Taiwan's. CC-CEDICT's own (污染) stays.
+                trad = taiwan(trad)
             reading, definition, synonyms = fields[2], fields[4], fields[5]
             # Spaced like the other dictionaries, but only when the split is certain (as entries.sqlite does).
             reading = split_pinyin_unambiguous(reading, syllables) or reading

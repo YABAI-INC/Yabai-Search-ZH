@@ -277,7 +277,7 @@ def main() -> None:
         _wikipedia_titles.build(force=True)  # newer Wikipedia dumps too
 
     to_simplified = OpenCC("t2s").convert
-    to_traditional = OpenCC("s2t").convert
+    to_traditional = OpenCC("s2tw").convert
     readings = cedict_pinyin()
 
     connection = sqlite3.connect(args.database)
@@ -316,7 +316,7 @@ def main() -> None:
                 continue
             pinyin = readings.get(word, "") or template_pinyin(section)
             simplified = to_simplified(word)
-            traditional = to_traditional(word)
+            traditional = word if simplified != word else to_traditional(word)  # keep an original spelling
             connection.execute(
                 "INSERT OR REPLACE INTO headwords(word, traditional, simplified, pinyin) "
                 "VALUES (?, ?, ?, ?)",

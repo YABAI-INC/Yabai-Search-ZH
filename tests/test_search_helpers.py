@@ -97,6 +97,17 @@ def test_opencc_converts_between_scripts():
     """Simplified and Traditional conversion handles whole-word differences."""
     assert db.to_simplified("頭髮") == "头发"
     assert db.to_traditional("干净") == "乾淨"
+    # Taiwan's standard characters, not OpenCC's own (喫不完兜着走, 裏面, 爲什麼).
+    assert db.to_traditional("吃不完兜着走") == "吃不完兜著走"
+    assert db.to_traditional("喫不完兜著走") == "吃不完兜著走"
+    assert db.to_traditional("里面为什么") == "裡面為什麼"
+    # A spelling that is already traditional is the dictionary's own and is never rewritten.
+    assert [db.fill_traditional(w) for w in ("里面", "裏面", "干擾", "干扰")] == ["裡面", "裏面", "干擾", "干擾"]
+    # 著 cannot be converted back to 着, so the Taiwan spelling is searched too; not for one character.
+    assert db.headword_query_forms("吃不完兜着走") == ["吃不完兜着走", "吃不完兜著走"]
+    assert db.headword_query_forms("着") == ["着"]
+    # The other standard is still searched, since some dictionaries spell a headword that way.
+    assert {"吃饭", "吃飯", "喫飯"} <= set(db._script_forms("吃饭"))
 
 
 def test_to_toneless_removes_tones_spaces_and_case():

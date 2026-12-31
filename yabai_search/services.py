@@ -1514,6 +1514,8 @@ def _annotate_text(text: str) -> tuple[bytes, dict, dict]:
     for word in words:
         end = pos + len(word)
         trad, simp = traditional[pos:end], simplified[pos:end]
+        if simp != word:
+            trad = word  # typed in traditional already: keep it (干擾, not 幹擾)
         pos = end
         entries = look(word)
         if not entries and word.strip():

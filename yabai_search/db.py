@@ -166,7 +166,7 @@ _OPENCC: dict[str, OpenCC] = {}
 
 
 def _opencc(config: str) -> OpenCC:
-    """Return a cached OpenCC converter for a config name (e.g. 's2t')."""
+    """Return a cached OpenCC converter for a config name (e.g. 's2tw')."""
     if config not in _OPENCC:
         _OPENCC[config] = OpenCC(config)
     return _OPENCC[config]
@@ -174,8 +174,8 @@ def _opencc(config: str) -> OpenCC:
 
 @lru_cache(maxsize=200_000)
 def to_traditional(text: str) -> str:
-    """Convert Chinese text to traditional characters (simplified -> traditional)."""
-    return _opencc("s2t").convert(text) if text else text
+    """Convert Chinese text to traditional characters as Taiwan writes them (OpenCC s2tw: 吃, 裡, 為, not 喫, 裏, 爲)."""
+    return _opencc("s2tw").convert(text) if text else text
 
 
 @lru_cache(maxsize=200_000)
@@ -184,8 +184,17 @@ def to_simplified(text: str) -> str:
     return _opencc("t2s").convert(text) if text else text
 
 
+def fill_traditional(word: str) -> str:
+    """The traditional spelling of a headword whose dictionary gives only one script.
+
+    A word that is already traditional is a dictionary's own spelling and is never rewritten (裏面 stays 裏面, and
+    干擾 does not become 幹擾); only a simplified word is converted, to Taiwan's characters.
+    """
+    return word if to_simplified(word) != word else to_traditional(word)
+
+
 def script_variants(words: Iterable[str]) -> set[str]:
-    """`words` plus their OpenCC simplified and traditional spellings.
+    """`words` plus their OpenCC simplified and traditional spellings (Taiwan's, and OpenCC's own standard).
 
     Used when one list must answer both scripts: the MOE dictionaries store
     縮頭縮腦, but jieba/token input usually arrives as 缩头缩脑. Converting the
@@ -200,7 +209,7 @@ def script_variants(words: Iterable[str]) -> set[str]:
     ]
     if convertible:
         joined = "\n".join(convertible)
-        for config in ("t2s", "s2t"):
+        for config in ("t2s", "s2tw", "s2t"):
             converted = _opencc(config).convert(joined).split("\n")
             if len(converted) == len(convertible):
                 variants.update(converted)
@@ -209,7 +218,7 @@ def script_variants(words: Iterable[str]) -> set[str]:
                 # convert those few one by one instead of losing alignment.
                 variants.update(_opencc(config).convert(word) for word in convertible)
     for word in variants - set(convertible):
-        for config in ("t2s", "s2t"):
+        for config in ("t2s", "s2tw", "s2t"):
             variants.add(_opencc(config).convert(word))
     return variants
 
@@ -272,12 +281,12 @@ ZHWIKTIONARY_DB_PATH = DICTIONARIES_DIR / "zhwiktionary.sqlite"
 # scripts/download-dictionaries/import_jpwiktionary.py.
 JPWIKTIONARY_DB_PATH = DICTIONARIES_DIR / "jpwiktionary.sqlite"
 
-# The AI-generated Japanese dictionary ("日本語 (AI生成)"), built from data/ai-dictionaries/ja/.../ja.csv by
+# The AI-generated Japanese dictionary ("日本語 V1 (AI生成)"), built from data/ai-dictionaries/ja/.../ja_v1.csv by
 # scripts/download-dictionaries/import_ja_ai.py (made by scripts/ai-dictionaries/translate_ja.py).
-JA_AI_DB_PATH = DATA_DIR / "ai-dictionaries" / "ja" / "ja_ai.sqlite"
-_LEGACY_JA_AI_DB_PATH = DICTIONARIES_DIR / JA_AI_DB_PATH.name
-# The AI-generated English dictionary, same tables, built from en.csv by scripts/download-dictionaries/import_en_ai.py.
-EN_AI_DB_PATH = DATA_DIR / "ai-dictionaries" / "en" / "en_ai.sqlite"
+JA_AI_DB_PATH = DATA_DIR / "ai-dictionaries" / "ja" / "ja_ai_v1.sqlite"
+_LEGACY_JA_AI_DB_PATH = DICTIONARIES_DIR / "ja_ai.sqlite"
+# The AI-generated English dictionary, same tables, built from en_v1.csv by scripts/download-dictionaries/import_en_ai.py.
+EN_AI_DB_PATH = DATA_DIR / "ai-dictionaries" / "en" / "en_ai_v1.sqlite"
 
 # The clean Baidu Hanyu database, converted from the base database (data/dl-base-dictionaries/baidu.sqlite, built from
 # the scrape by ~/.links/projects/baidu-scraper/scripts/import_baidu.py) by scripts/download-dictionaries/import_baidu.py.
@@ -919,7 +928,7 @@ _SOURCE_QUERIES = [
     {
         # AI-generated Japanese definitions of every headword the other dictionaries define (see the AI section of
         # AGENTS.md). Last in the registry and ranked last (trait "last"): every human-made dictionary comes first.
-        "label": "日本語 (AI生成)",
+        "label": "日本語 V1 (AI生成)",
         "anchor": "ja_ai",
         "lang": "japanese",
         "database": (
@@ -949,7 +958,7 @@ _SOURCE_QUERIES = [
 ]
 # The AI-generated English dictionary has the same tables, so it is the same entry with its own name and file.
 _SOURCE_QUERIES.append({
-    **_SOURCE_QUERIES[-1], "label": "English (AI-generated)", "anchor": "en_ai", "lang": "english",
+    **_SOURCE_QUERIES[-1], "label": "English V1 (AI-generated)", "anchor": "en_ai", "lang": "english",
     "database": EN_AI_DB_PATH,
 })
 
@@ -980,6 +989,8 @@ _SOURCE_QUERIES.append({
 #   readings_are_taiwan  True when its readings are Taiwan readings already (only an override changes them)
 #   source_gloss      True when its words that CEDICT lacks feed source_gloss.sqlite
 #   fts               name of the function that says whether its trigram headword index exists
+#   script            "traditional" when every headword is official traditional, "either" when it lists one spelling
+#                     without a real second one: the missing script is then filled in, never an existing one replaced
 #   merged / shown_as / hidden   two registry entries shown as one row of the Dictionaries panel
 _SOURCE_TRAITS: dict[str, dict] = {
     "cedict": {
@@ -1003,23 +1014,26 @@ _SOURCE_TRAITS: dict[str, dict] = {
     "moe": {
         "order": 2, "head_grams": "moe_head", "gram_texts": "moe_sense", "definition_grams": True,
         "english_text": True, "readings_are_taiwan": True, "fts": "_has_moe_fts",
-        "merged": ["moe", "moe_revised"], "shown_as": "重編國語辭典修訂本",
+        "script": "traditional", "merged": ["moe", "moe_revised"], "shown_as": "重編國語辭典修訂本",
     },
     "moe_revised": {
         "order": 3, "head_grams": "moe_revised_head", "gram_texts": "moe_revised_sense", "definition_grams": True,
         "english_text": True, "readings_are_taiwan": True, "fts": "_has_moe_revised_fts", "hidden": True,
+        "script": "traditional",
     },
     "zhwiktionary": {
-        "head_grams": "zhwikt_head", "definition_grams": True, "fts": "_has_zhwiktionary_fts",
+        "head_grams": "zhwikt_head", "definition_grams": True, "fts": "_has_zhwiktionary_fts", "script": "either",
         "lookup_url": "https://zh.wiktionary.org/wiki/",
     },
     "jpwiktionary": {
+        "script": "either",
         "head_grams": "jpwikt_head", "definition_grams": True, "fts": "_has_jpwiktionary_fts",
         "lookup_url": "https://ja.wiktionary.org/wiki/",
     },
     # Baidu keeps a character's definitions per reading under the simplified form (只: zhī and zhǐ) and the
     # traditional spellings (隻, 衹, 祇, 秖) as pages of their own; "script_keys" combines the two for a row.
     "baidu": {
+        "script": "either",
         "head_grams": "baidu_head", "reading_filtered": True, "script_keys": True, "sense_style": "part_of_speech",
         # A single character has its own page (hanyu-page/zici); a word has a different one.
         "lookup_url": "https://hanyu.baidu.com/hanyu-page/term/detail?ptype=zici&wd=",
@@ -1798,10 +1812,11 @@ def _script_forms(word: str) -> tuple[str, ...]:
     """`word` plus its traditional and simplified variants (via OpenCC).
 
     Lets a traditional query (e.g. 馬) find a simplified entry (马) and vice
-    versa.
+    versa. OpenCC's own standard (s2t: 喫飯, 裏面) is only searched, never shown: some dictionaries spell a
+    headword that way.
     """
     word = normalize_cjk_punct(word)
-    return tuple(sorted({word, to_simplified(word), to_traditional(word)}))
+    return tuple(sorted({word, to_simplified(word), to_traditional(word), _opencc("s2t").convert(word)}))
 
 
 # Cache of MOE single-character readings: {character: [pinyin, ...]}.
@@ -2424,6 +2439,7 @@ def entries_signature() -> str:
     for source in _SOURCE_QUERIES:
         parts.append(f"{source['anchor']}={_file_change_stamp(source['database'])}")
     parts.append(inspect.getsource(to_numeric) + inspect.getsource(to_toneless))
+    parts.append(inspect.getsource(to_traditional) + inspect.getsource(fill_traditional))  # fills the traditional column of simplified-only sources
     parts.append(_readings_code())
     return hashlib.sha256("\n".join(parts).encode("utf-8")).hexdigest()
 
@@ -4790,7 +4806,7 @@ def _source_only_entries(
     return [
         {
             "simplified": to_simplified(head),
-            "traditional": to_traditional(head),
+            "traditional": fill_traditional(head),
             "pinyin": pinyin_by_head.get(head, ""),
             "pinyin_no_tone": head in no_tone_by_head,
             "pinyin_label": label_by_head.get(head, ""),
@@ -5139,7 +5155,7 @@ def _source_pinyin_raw(
         entries.append(
             {
                 "simplified": simplified,
-                "traditional": to_traditional(word),
+                "traditional": fill_traditional(word),
                 "pinyin": marked,
                 "english": "",
                 "english_normalized": "",
@@ -5405,7 +5421,7 @@ def _source_gloss_entries(query: str, limit: int = 20) -> list[dict]:
             entries.append(
                 {
                     "simplified": simplified,
-                    "traditional": to_traditional(word),
+                    "traditional": fill_traditional(word),
                     "pinyin": "",
                     "english": "",
                     "english_normalized": "",
@@ -5452,7 +5468,7 @@ def _source_gloss_entries(query: str, limit: int = 20) -> list[dict]:
         entries.append(
             {
                 "simplified": simplified,
-                "traditional": to_traditional(word),
+                "traditional": fill_traditional(word),
                 "pinyin": "",
                 "english": "",
                 "english_normalized": "",
@@ -6951,7 +6967,7 @@ def entries_for_headwords(headwords: list[str]) -> list[dict]:
             continue
         entry = {
             "simplified": key,
-            "traditional": to_traditional(head),
+            "traditional": fill_traditional(head),
             "pinyin": "",
             "english": "",
             "english_normalized": "",
@@ -7053,9 +7069,9 @@ def prefix_entries(query: str, anchor: str, limit: int = 25) -> list[dict]:
 
     entries = [
         {
-            "simplified": simplified or to_simplified(word),
-            # Keep the dictionary's own spelling; convert only when it has none.
-            "traditional": traditional or word or to_traditional(word),
+            # Keep the dictionary's own spelling; fill in a script only when it has none.
+            "simplified": to_simplified(word) if source.get("script") == "either" else simplified or to_simplified(word),
+            "traditional": fill_traditional(word) if source.get("script") == "either" else traditional or word,
             "pinyin": pinyin or "",
             "english": "",
             "english_normalized": "",
@@ -8238,6 +8254,16 @@ def _number_query_forms(text: str, limit: int = 12) -> list[str]:
     return forms
 
 
+def _taiwan_only_form(simplified: str) -> str | None:
+    """The Taiwan spelling of a query when it cannot be converted back (兜着走 -> 兜著走, whose 著 stays 著).
+
+    MOE's words have no simplified form of their own, so one with 著 is only found by this spelling. Not for a single
+    character: 着 would then also list every word with 著 (著名).
+    """
+    taiwan = to_traditional(simplified)
+    return taiwan if len(simplified) > 1 and to_simplified(taiwan) != simplified else None
+
+
 def headword_query_forms(query: str) -> list[str]:
     """Headword substrings to try for a query, including number variants.
 
@@ -8252,6 +8278,9 @@ def headword_query_forms(query: str) -> list[str]:
     forms = _number_query_forms(text)
     if original and original not in forms:
         forms.insert(0, original)
+    taiwan = _taiwan_only_form(text)
+    if taiwan and taiwan not in forms:
+        forms.append(taiwan)
     return forms
 
 
@@ -9227,6 +9256,9 @@ def _search_core(
         headword_forms = [query] + [
             form for form in headword_forms if form != query
         ]
+    taiwan = _taiwan_only_form(chinese) if is_chinese and "*" not in query else None
+    if taiwan and taiwan not in headword_forms:
+        headword_forms = [*headword_forms, taiwan]
     contains_patterns = [
         _like_pattern(f"*{form}*") for form in headword_forms
     ]
@@ -10066,6 +10098,7 @@ def warm_caches() -> None:
     """
     started = time.perf_counter()
     _warm_step("opencc_t2s", _opencc, "t2s")
+    _warm_step("opencc_s2tw", _opencc, "s2tw")
     _warm_step("opencc_s2t", _opencc, "s2t")
     _warm_step("cedict_heads", _cedict_heads)
     _warm_step("cedict_syllables", _cedict_syllables)

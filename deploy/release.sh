@@ -35,11 +35,11 @@ sync_data_main() {
     rsync -a --mkpath data/dictionary-databases/*.sqlite "$d/data/dictionary-databases/"
     rsync -a --mkpath data/dictionary-databases/moe-taiwan/moe.sqlite "$d/data/dictionary-databases/moe-taiwan/"
     rsync -a --mkpath data/dictionary-databases/baidu/baidu_clean.sqlite "$d/data/dictionary-databases/baidu/"
-    if [ -f data/ai-dictionaries/ja/ja_ai.sqlite ]; then
-        rsync -a --mkpath data/ai-dictionaries/ja/ja_ai.sqlite "$d/data/ai-dictionaries/ja/"
+    if [ -f data/ai-dictionaries/ja/ja_ai_v1.sqlite ]; then
+        rsync -a --mkpath data/ai-dictionaries/ja/ja_ai_v1.sqlite "$d/data/ai-dictionaries/ja/"
     fi
-    if [ -f data/ai-dictionaries/en/en_ai.sqlite ]; then
-        rsync -a --mkpath data/ai-dictionaries/en/en_ai.sqlite "$d/data/ai-dictionaries/en/"
+    if [ -f data/ai-dictionaries/en/en_ai_v1.sqlite ]; then
+        rsync -a --mkpath data/ai-dictionaries/en/en_ai_v1.sqlite "$d/data/ai-dictionaries/en/"
     fi
     # The segmenter's word list; its cache (segmenter.pickle, below) only loads beside the same list.
     rsync -a --mkpath data/dl-base-dictionaries/cedict_userdict.txt data/dl-base-dictionaries/cedict_userdict.version "$d/data/dl-base-dictionaries/"
@@ -98,15 +98,15 @@ if [ "$SYNC_DATA" = 1 ]; then
         data/dictionary-databases/moe-taiwan/moe.sqlite "$TABLET_SSH:$TABLET_DIR/data/dictionary-databases/moe-taiwan/"
     rsync -a -e "ssh -p $TABLET_PORT -i $TABLET_KEY" \
         data/dictionary-databases/baidu/baidu_clean.sqlite "$TABLET_SSH:$TABLET_DIR/data/dictionary-databases/baidu/"
-    if [ -f data/ai-dictionaries/ja/ja_ai.sqlite ]; then
+    if [ -f data/ai-dictionaries/ja/ja_ai_v1.sqlite ]; then
         "${SSH[@]}" "mkdir -p $TABLET_DIR/data/ai-dictionaries/ja"
         rsync -a -e "ssh -p $TABLET_PORT -i $TABLET_KEY" \
-            data/ai-dictionaries/ja/ja_ai.sqlite "$TABLET_SSH:$TABLET_DIR/data/ai-dictionaries/ja/"
+            data/ai-dictionaries/ja/ja_ai_v1.sqlite "$TABLET_SSH:$TABLET_DIR/data/ai-dictionaries/ja/"
     fi
-    if [ -f data/ai-dictionaries/en/en_ai.sqlite ]; then
+    if [ -f data/ai-dictionaries/en/en_ai_v1.sqlite ]; then
         "${SSH[@]}" "mkdir -p $TABLET_DIR/data/ai-dictionaries/en"
         rsync -a -e "ssh -p $TABLET_PORT -i $TABLET_KEY" \
-            data/ai-dictionaries/en/en_ai.sqlite "$TABLET_SSH:$TABLET_DIR/data/ai-dictionaries/en/"
+            data/ai-dictionaries/en/en_ai_v1.sqlite "$TABLET_SSH:$TABLET_DIR/data/ai-dictionaries/en/"
     fi
     rsync -a -e "ssh -p $TABLET_PORT -i $TABLET_KEY" \
         data/generated-indexes-optimizations/*.sqlite data/generated-indexes-optimizations/segmenter.pickle "$TABLET_SSH:$TABLET_DIR/data/generated-indexes-optimizations/"
