@@ -506,6 +506,8 @@
         termIndexPromise = null;
     }
 
+    window.invalidateCustomTermIndex = invalidateTermIndex;
+
     function setupSqliteWorker() {
         if (sqliteWorker || sqliteWorkerFailed) return;
         if (typeof Worker !== "function") {
@@ -2929,6 +2931,13 @@
         name.className = "dict-name";
         name.textContent = language.name;
 
+        // All of the language's dictionaries at once (handled in app.js).
+        const allToggle = document.createElement("input");
+        allToggle.type = "checkbox";
+        allToggle.className = "dict-lang-toggle";
+        allToggle.title = `All ${language.name} dictionaries`;
+        allToggle.setAttribute("aria-label", allToggle.title);
+
         const disclosure = document.createElement("button");
         disclosure.type = "button";
         disclosure.className = "dict-disclosure";
@@ -2948,7 +2957,7 @@
             deleteLanguage(language, column);
         });
 
-        head.append(name, disclosure, removeLanguage);
+        head.append(allToggle, name, disclosure, removeLanguage);
         const items = document.createElement("div");
         items.className = "dict-items";
         column.append(head, items);
@@ -2966,7 +2975,7 @@
             }
         });
         head.addEventListener("click", (event) => {
-            if (event.target.closest(".dict-disclosure, .dict-remove, .dict-add-dict")) return;
+            if (event.target.closest(".dict-disclosure, .dict-remove, .dict-add-dict, .dict-lang-toggle")) return;
             disclosure.click();
         });
         column.classList.add("open");

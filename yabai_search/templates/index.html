@@ -196,16 +196,15 @@
         <div class="search-panel-slot">
             <div class="search-panel">
                 <form id="search-form" role="search" autocomplete="off">
-                    <!-- Search-language dropdown (EN / ZH / TW), left of the input. -->
-                    <div class="lang-select" data-defaults='{{ defaults | tojson }}' data-settings='{{ settings | tojson }}'>
-                        <button type="button" class="lang-button" aria-haspopup="listbox"
-                            aria-expanded="false">EN</button>
-                        <ul class="lang-menu" role="listbox" hidden>
-                            <li role="option" data-value="EN" aria-selected="true">EN - English</li>
-                            <li role="option" data-value="ZH" aria-selected="false">ZH - Mandarin</li>
-                            <li role="option" data-value="TW" aria-selected="false">TW - Taiwan</li>
-                            <li role="option" data-value="JP" aria-selected="false">JP - Japanese</li>
-                        </ul>
+                    <!-- Opens the dictionaries section below. Only there while Custom Dictionaries is on. -->
+                    <div class="dict-button-wrap" data-defaults='{{ defaults | tojson }}' data-settings='{{ settings | tojson }}' hidden>
+                        <button type="button" class="dict-button" aria-expanded="false"
+                            aria-controls="dictionary-options" aria-label="Dictionaries" title="Dictionaries">
+                            <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+                                <path d="M12 6.5C10 5 7 4.5 3 4.5v13c4 0 7 .5 9 2 2-1.5 5-2 9-2v-13c-4 0-7 .5-9 2Zm0 0v13"
+                                    fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/>
+                            </svg>
+                        </button>
                     </div>
                     <button type="button" class="mobile-search-options-toggle" aria-expanded="false"
                         aria-controls="search-options" aria-label="Search options" title="Search options"><span
@@ -224,6 +223,60 @@
                         </svg>
                     </button>
                 </form>
+                <!-- Dictionaries: pick which dictionaries to use, grouped by language.
+           Unselected ones are used as backup (see app.js). Opened by the book button. -->
+                <div class="options dictionaries" hidden>
+                    <div id="dictionary-options" class="options-collapse">
+                        <!-- One wrapper, so the whole section opens as one piece. -->
+                        <div class="dict-section">
+                            <div class="dictionaries-header">
+                                <button type="button" id="dict-storage-link" class="dict-storage-link">Check Storage</button>
+                                <div class="dict-mode" role="group" aria-label="Definition detail">
+                                    <span class="dict-mode-group">
+                                        <button type="button" class="dict-mode-option" data-mode="compact"
+                                            aria-pressed="false">Compact</button>
+                                        <span class="dict-mode-separator" aria-hidden="true">/</span>
+                                    </span>
+                                    <span class="dict-mode-group">
+                                        <button type="button" class="dict-mode-option" data-mode="detailed"
+                                            aria-pressed="true">Detailed</button>
+                                        <span class="dict-mode-info" tabindex="0" role="button" aria-expanded="false"
+                                            aria-label="Compact mode information" aria-describedby="dict-mode-help">i<span
+                                                id="dict-mode-help" class="dict-mode-help" role="tooltip">Compact mode will
+                                                only display 1 definition per language. Priority is decided by
+                                                dictionary order.</span></span>
+                                    </span>
+                                </div>
+                            </div>
+                        <div class="dict-body">
+                            <div class="dict-columns">
+                                {% for lang, name in [('english', 'English'), ('mainland', 'Mainland'), ('taiwan',
+                                'Taiwan'), ('japanese', 'Japanese')] %}
+                                <div class="dict-column" data-lang="{{ lang }}">
+                                    <div class="dict-column-head">
+                                        <!-- All of the language's dictionaries at once. -->
+                                        <input type="checkbox" class="dict-lang-toggle"
+                                            aria-label="All {{ name }} dictionaries" title="All {{ name }} dictionaries">
+                                        <span class="dict-name">{{ name }}</span>
+                                        <button type="button" class="dict-disclosure" aria-expanded="false"
+                                            aria-label="Show {{ name }} dictionaries"><span
+                                                class="dict-caret"></span></button>
+                                    </div>
+                                    <div class="dict-items">
+                                        {% for d in dictionaries if d.lang == lang %}
+                                        <label{% if d.hidden %} class="dict-hidden"{% endif %}><input
+                                                type="checkbox" class="dict-toggle"
+                                                data-anchor="{{ d.anchor }}"{% if d.lookup_url %} data-lookup-url="{{ d.lookup_url }}"{% endif %}{% if d.lookup_url_char %} data-lookup-url-char="{{ d.lookup_url_char }}"{% endif %}{% if d.sense_style %} data-sense-style="{{ d.sense_style }}"{% endif %}{% if d.sense_classifier %} data-sense-classifier="1"{% endif %}{% if d.supplies_forms %} data-supplies-forms="1"{% endif %}{% if d.shared_groups %} data-shared-groups="1"{% endif %}{% if d.merged %} data-merged="{{ d.merged | join(',') }}" data-shown-as="{{ d.label }}"{% endif %}><span class="dict-name-label">{{ d.label
+                                                }}</span></label>
+                                        {% endfor %}
+                                    </div>
+                                </div>
+                                {% endfor %}
+                            </div>
+                        </div>
+                        </div>
+                    </div>
+                </div>
                 <!-- Collapsed by default; the button toggles the panel (animated in CSS). -->
                 <div class="options">
                     <!-- Sits at the top so it stays put while the options open below. -->
@@ -300,57 +353,6 @@
                         <input type="checkbox" id="custom-dicts-toggle" hidden>
                     </div>
                 </div>
-                <!-- Dictionaries: pick which dictionaries to use, grouped by language.
-           Unselected ones are used as backup (see app.js). -->
-                <div class="options dictionaries">
-                    <!-- Sits at the top so it stays put while the dictionaries open below. -->
-                    <div class="dictionaries-header">
-                        <button type="button" class="options-toggle dictionaries-toggle" aria-expanded="false"
-                            aria-controls="dictionary-options">Dictionaries</button>
-                        <button type="button" id="dict-storage-link" class="dict-storage-link">Check Storage</button>
-                        <div class="dict-mode" role="group" aria-label="Definition detail">
-                            <span class="dict-mode-group">
-                                <button type="button" class="dict-mode-option" data-mode="compact"
-                                    aria-pressed="false">Compact</button>
-                                <span class="dict-mode-separator" aria-hidden="true">/</span>
-                            </span>
-                            <span class="dict-mode-group">
-                                <button type="button" class="dict-mode-option" data-mode="detailed"
-                                    aria-pressed="true">Detailed</button>
-                                <span class="dict-mode-info" tabindex="0" role="button" aria-expanded="false"
-                                    aria-label="Compact mode information" aria-describedby="dict-mode-help">i<span
-                                        id="dict-mode-help" class="dict-mode-help" role="tooltip">Compact mode will
-                                        only display 1 definition per language. Priority is decided by
-                                        dictionary order.</span></span>
-                            </span>
-                        </div>
-                    </div>
-                    <div id="dictionary-options" class="options-collapse">
-                        <div class="dict-body">
-                            <div class="dict-columns">
-                                {% for lang, name in [('english', 'English'), ('mainland', 'Mainland'), ('taiwan',
-                                'Taiwan'), ('japanese', 'Japanese')] %}
-                                <div class="dict-column" data-lang="{{ lang }}">
-                                    <div class="dict-column-head">
-                                        <span class="dict-name">{{ name }}</span>
-                                        <button type="button" class="dict-disclosure" aria-expanded="false"
-                                            aria-label="Show {{ name }} dictionaries"><span
-                                                class="dict-caret"></span></button>
-                                    </div>
-                                    <div class="dict-items">
-                                        {% for d in dictionaries if d.lang == lang %}
-                                        <label{% if d.hidden %} class="dict-hidden"{% endif %}><input
-                                                type="checkbox" class="dict-toggle"
-                                                data-anchor="{{ d.anchor }}"{% if d.lookup_url %} data-lookup-url="{{ d.lookup_url }}"{% endif %}{% if d.lookup_url_char %} data-lookup-url-char="{{ d.lookup_url_char }}"{% endif %}{% if d.sense_style %} data-sense-style="{{ d.sense_style }}"{% endif %}{% if d.sense_classifier %} data-sense-classifier="1"{% endif %}{% if d.supplies_forms %} data-supplies-forms="1"{% endif %}{% if d.shared_groups %} data-shared-groups="1"{% endif %}{% if d.merged %} data-merged="{{ d.merged | join(',') }}" data-shown-as="{{ d.label }}"{% endif %}><span class="dict-name-label">{{ d.label
-                                                }}</span></label>
-                                        {% endfor %}
-                                    </div>
-                                </div>
-                                {% endfor %}
-                            </div>
-                        </div>
-                    </div>
-                </div>
             </div>
         </div>
         <!-- Pre-hydrate the controls from localStorage before first paint, so a
@@ -370,7 +372,7 @@
 
                 // Defaults come from yabai_search/default_config.py (data-settings).
                 var S = {};
-                try { S = JSON.parse(document.querySelector(".lang-select").dataset.settings || "{}"); } catch (e) {}
+                try { S = JSON.parse(document.querySelector(".dict-button-wrap").dataset.settings || "{}"); } catch (e) {}
                 var savedBool = function (key, fallback) {
                     var v = get(key);
                     return v === "true" ? true : v === "false" ? false : fallback;
@@ -432,34 +434,30 @@
                     word.classList.toggle("active", word.getAttribute("data-region") === regionChoice);
                 });
 
-                // Custom dictionaries button.
+                // Custom dictionaries button, and the book button and section it brings with it. A language saved
+                // by the old language menu counts as custom dictionaries (adoptLanguage in app.js).
+                var dictButtonWrap = document.querySelector(".dict-button-wrap");
+                var defaults = {};
+                try { defaults = JSON.parse(dictButtonWrap.dataset.defaults || "{}"); } catch (e) {}
                 var customDicts = savedBool("yabai-search-custom-dicts", !!S.customDicts);
+                var lang = get("yabai-search-lang") || S.lang;
+                var oldLanguage = !customDicts && lang !== S.lang && !!defaults[lang];
+                customDicts = customDicts || oldLanguage;
                 set(document.getElementById("custom-dicts-button"), "aria-pressed", customDicts);
+                dictButtonWrap.hidden = !customDicts;
+                document.querySelector(".options.dictionaries").hidden = !customDicts;
 
                 // Compact / Detailed dictionary mode.
-                var compact = !customDicts || savedBool("yabai-search-compact", !!S.compact);
+                var compact = !customDicts || oldLanguage || savedBool("yabai-search-compact", !!S.compact);
                 document.querySelectorAll(".dict-mode-option").forEach(function (btn) {
                     set(btn, "aria-pressed", (btn.getAttribute("data-mode") === "compact") === compact);
                 });
 
-                // Search language dropdown.
-                var lang = get("yabai-search-lang") || S.lang || "EN";
-                var langButton = document.querySelector(".lang-button");
-                if (langButton) langButton.textContent = lang;
-                document.querySelectorAll(".lang-menu [role='option']").forEach(function (item) {
-                    set(item, "aria-selected", item.getAttribute("data-value") === lang);
-                });
-
                 // Dictionary checkboxes: stored list, or the language's defaults.
-                var langSelect = document.querySelector(".lang-select");
-                var defaults = {};
-                if (langSelect && langSelect.dataset.defaults) {
-                    try { defaults = JSON.parse(langSelect.dataset.defaults); } catch (e) {}
-                }
                 var stored = null;
                 try { stored = JSON.parse(get("yabai-search-dicts")); } catch (e) {}
-                var dicts = (stored === null || !customDicts)
-                    ? (defaults[lang] || defaults["EN"] || ["cedict"])
+                var dicts = (stored === null || !customDicts || oldLanguage)
+                    ? (defaults[lang] || defaults[S.lang] || [])
                     : stored;
                 document.querySelectorAll(".dict-toggle").forEach(function (toggle) {
                     toggle.checked = dicts.indexOf(toggle.dataset.anchor) !== -1;
@@ -469,12 +467,12 @@
                 var panels = document.querySelectorAll(".options");
                 var openPanel = null;
                 panels.forEach(function (panel) {
-                    var toggle = panel.querySelector(".options-toggle");
-                    var key = "yabai-search-panel-" + (toggle ? toggle.getAttribute("aria-controls") : "");
-                    if (get(key) === "true") openPanel = panel;
+                    var key = "yabai-search-panel-" + panel.querySelector(".options-collapse").id;
+                    if (get(key) === "true" && !panel.hidden) openPanel = panel;
                 });
                 panels.forEach(function (panel) {
-                    var toggle = panel.querySelector(".options-toggle");
+                    var toggle = document.querySelector('.options-toggle[aria-controls="' + panel.querySelector(".options-collapse").id +
+                        '"], .dict-button[aria-controls="' + panel.querySelector(".options-collapse").id + '"]');
                     var open = panel === openPanel;
                     panel.classList.toggle("open", open);
                     if (toggle) set(toggle, "aria-expanded", open);

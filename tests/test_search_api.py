@@ -720,10 +720,36 @@ def test_unquoted_word_includes_word_jie(search):
     assert "词汇" in words
 
 
-def test_english_match_flag_for_pinyin_query(search):
-    """A pinyin search also reports when English definitions match."""
-    assert search("kou")["english_match"] is True
-    assert search("dangan")["english_match"] is False
+@pytest.mark.parametrize("part", ["primary", "all"])
+def test_english_word_comes_before_pinyin_and_quotes_ask_for_pinyin(search, part):
+    """"side" is the English word, "\"side\"" the reading sì dé; each offers the other."""
+    english = search("side", part=part, dicts="cedict")
+    assert (english["pinyin_match"], english["english_match"]) == (False, True)
+    assert "边" in _words(english) and "四德" not in _words(english)
+    pinyin = search('"side"', part=part, dicts="cedict")
+    assert (pinyin["pinyin_match"], pinyin["english_match"]) == (True, True)
+    assert "四德" in _words(pinyin) and "边" not in _words(pinyin)
+    assert all(entry["tier"] <= 3 for entry in pinyin["results"])
+
+
+def test_pinyin_is_the_fallback(search):
+    """Text that is no English word is still a reading, quoted or not, with no other search to offer."""
+    for query, word in (("dangan", "档案"), ("kou", "口"), ("sichuan", "四川省")):
+        plain, quoted = search(query), search(f'"{query}"')
+        assert plain["pinyin_match"] and quoted["pinyin_match"]
+        assert not plain["english_match"] and not quoted["english_match"]
+        assert word in _words(plain) and _words(plain) == _words(quoted)
+
+
+def test_english_word_leaves_out_dialect_readings(search):
+    """Cantonese and other readings spelled "long" do not come before the English matches."""
+    assert search("long", dicts="cedict")["results"][0]["simplified"] == "长"
+
+
+def test_quoted_tones_keep_the_fuzzy_section(search):
+    """Quotes around pinyin with tone numbers change nothing."""
+    plain, quoted = search("si4de2"), search('"si4de2"')
+    assert _words(plain) == _words(quoted) and plain["total"] == quoted["total"]
 
 
 def test_proper_noun_rows_collapse(search):

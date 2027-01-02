@@ -21,9 +21,9 @@ Or add `furretar2` on Discord.
 | Search with | Example | Matches |
 |---|---|---|
 | Chinese | `国家` or `國家` | 国家, 国家级, 发展中国家… |
-| English | `house` | 房子, 屋… |
-| Pinyin | `side` | 四德… |
-| English phrase | `"side"` | Entries containing the English word "side" |
+| English | `side` | 方面, 边… (English is searched first) |
+| Pinyin | `nihao` | 你好 |
+| Pinyin that is also an English word | `"side"` | 似的, 四德… |
 | Pinyin, any tone | `dangan` | 档案, 单干, 胆敢 |
 | Syllable break | `dang'an` | 档案 only |
 | Pinyin with tones | `shi4shi2` | 事实 |
@@ -41,11 +41,9 @@ Or add `furretar2` on Discord.
 
 ### Step 1: Search Settings
 
-#### Language Codes
+#### Language
 
-The language of the search results is decided by the language code. You can choose a language code from the drop-down menu on the left of the search bar.
-
-After selecting a language, results with definitions in the selected language will be shown first.
+Results with English definitions are shown first. To use other languages, turn on `Custom Dictionaries`.
 
 Matching results in other languages will be shown in a section called "Other Dictionaries" below the main results. The highest frequency words with a match in any unselected dictionary will be shown first in this section. 
 
@@ -55,13 +53,15 @@ If `Both Readings` is enabled, both Mainland and Taiwanese readings will be matc
 
 #### Custom Dictionaries
 
-`Custom Dictionaries` can be enabled in the `Search Options` drop-down. When enabled, you will be able to choose exactly which dictionaries you want to see for any language. 
+`Custom Dictionaries` can be enabled in the `Search Options` drop-down. When enabled, an open book icon appears on the left of the search bar. Click it to choose exactly which dictionaries you want to see for any language.
+
+The checkbox to the left of each language's name turns all of its dictionaries on or off.
 
 The order of dictionaries within each language can be changed by dragging them up or down.
 
 You can import [Yomitan](https://yomitan.wiki/) dictionaries by clicking the `+` button at the bottom of an expanded language category. They will be stored in your browser's local storage.
 
-The language code will still decide which language appears at the top of each entry.
+The first language in the menu with an enabled dictionary appears at the top of each entry.
 
 
 ### Step 2: Queries
@@ -69,7 +69,7 @@ The language code will still decide which language appears at the top of each en
 When making a search, two requests are sent. The first request is meant to populate results quickly by getting all tier 1 results first. The second request takes longer, but gets all matching entries. When searching with a wildcard (`?`, `*`), only 1 request is sent.
 
 #### CJK Searches
-1. Searches containing Chinese characters or valid pinyin will first query all selected dictionaries for headwords that start with the query string. This is a very fast search and usually only takes a few milliseconds. 
+1. Searches containing Chinese characters or valid pinyin (that is not also an English word, see below) will first query all selected dictionaries for headwords that start with the query string. This is a very fast search and usually only takes a few milliseconds. 
 2. The second request will find all headwords in all dictionaries that contain the query string anywhere inside.
 
 If a search contains a Chinese character, and is more than 40 characters long, search will be skipped and the text will be parsed instead. If the CJK-containing search has no results, it will fallback to parsing. 
@@ -99,7 +99,15 @@ The separator line below each entry will glow a certain color when hovered accor
 
 #### English / Definition Searches
 
-You can also search for English words and phrases in the search bar. A search will match dictionary definitions if it doesn't match any pinyin readings, or if the query was surrounded by quotes `""`.
+You can also search for English words and phrases in the search bar. English is searched first, and pinyin is the fallback:
+
+1. If the query is an English word, its definitions are searched. A query counts as an English word when it is the whole definition of a CC-CEDICT entry, ignoring notes and `to`/`a`/`an`/`the`. For example, `side`, `long`, and `die` are English words. `shi` and `nihao` are not, even if they appear inside of a longer definition, and neither are words that are just the pinyin of an entry (`guanxi` for 关系, `sichuan` for 四川).
+2. If it isn't, it is searched as pinyin.
+3. If it doesn't match any pinyin readings either, every definition containing the query is searched.
+
+Surround the query with quotes `""` to search for the pinyin instead: `side` finds 边, and `"side"` finds 四德. If the quoted text doesn't match any pinyin readings, it searches definitions for that exact phrase. Chinese text in quotes also searches definitions (`"国家"`).
+
+When a query is both an English word and pinyin, a link to the other search is shown above the results (in zhuyin if that option is on).
 
 Definition searches have 2 categories and 6 tiers:
 
@@ -117,6 +125,8 @@ Category 2:
 Same as category 1, but for entries in unselected dictionaries. These are displayed in the `Other Dictionaries` section.
 
 #### Pinyin
+
+If the pinyin is also an English word, surround it with quotes (`"side"`) or add tones (`si4de2`).
 
 When searching with pinyin, you can specify tones with their corresponding numbers or leave it blank (`shi2shi4` vs `shishi`).
 
@@ -285,5 +295,9 @@ The local host will change if another host is at least 20% faster for longer tha
 - add example sentences
 - ai generate missing definitions for jp and en
 - remove lines like filepaths from code, check if i should push deploy directory to github 
+- make cloudflare store account details
+- move logo to the left
+- detect region based on browser language, display on screen
+- make search box smaller
 
 ---

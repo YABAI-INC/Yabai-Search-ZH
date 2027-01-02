@@ -985,7 +985,6 @@ _SOURCE_QUERIES.append({
 #   supplies_forms    True when it supplies the variant forms ("Other forms") a result lists
 #   shared_groups     True when its blocks for several spellings of one word merge into one block of readings
 #   gram_texts        name of its definition-text index in gram_words.sqlite (quoted-phrase search)
-#   english_text      True when its definitions feed the "search the English word" list (english_words.sqlite)
 #   readings_are_taiwan  True when its readings are Taiwan readings already (only an override changes them)
 #   source_gloss      True when its words that CEDICT lacks feed source_gloss.sqlite
 #   fts               name of the function that says whether its trigram headword index exists
@@ -994,7 +993,7 @@ _SOURCE_QUERIES.append({
 #   merged / shown_as / hidden   two registry entries shown as one row of the Dictionaries panel
 _SOURCE_TRAITS: dict[str, dict] = {
     "cedict": {
-        "order": 0, "english_text": True,
+        "order": 0,
         "supplies_forms": True, "shared_groups": True,
         "backbone": True, "clean_english": True, "reading_filtered": True, "matches_row_text": True,
         "lookup_url": "https://cc-cedict.org/editor/editor.php?handler=QueryDictionary&querydictionary_search=",
@@ -1002,7 +1001,7 @@ _SOURCE_TRAITS: dict[str, dict] = {
     },
     "wiktionary": {
         "order": 1, "head_grams": "wikt_head", "gram_texts": "wikt_gloss", "definition_grams": True,
-        "english_text": True, "source_gloss": True, "fts": "_has_wiktionary_fts",
+        "source_gloss": True, "fts": "_has_wiktionary_fts",
         "lookup_url": "https://en.wiktionary.org/wiki/", "sense_style": "labels", "sense_classifier": True,
         # Wiktionary can store a gloss on a different traditional spelling of the same simplified word
         # (e.g. 寧為 vs 寧爲); these rows attach it under the simplified key too.
@@ -1013,12 +1012,12 @@ _SOURCE_TRAITS: dict[str, dict] = {
     },
     "moe": {
         "order": 2, "head_grams": "moe_head", "gram_texts": "moe_sense", "definition_grams": True,
-        "english_text": True, "readings_are_taiwan": True, "fts": "_has_moe_fts",
+        "readings_are_taiwan": True, "fts": "_has_moe_fts",
         "script": "traditional", "merged": ["moe", "moe_revised"], "shown_as": "重編國語辭典修訂本",
     },
     "moe_revised": {
         "order": 3, "head_grams": "moe_revised_head", "gram_texts": "moe_revised_sense", "definition_grams": True,
-        "english_text": True, "readings_are_taiwan": True, "fts": "_has_moe_revised_fts", "hidden": True,
+        "readings_are_taiwan": True, "fts": "_has_moe_revised_fts", "hidden": True,
         "script": "traditional",
     },
     "zhwiktionary": {
@@ -8521,8 +8520,8 @@ def _search_core(
 ) -> tuple[list[dict], bool]:
     """Search the dictionary.
 
-    A "quoted" query is an English phrase search (whole words, via the FTS
-    index). Otherwise the query matches the Chinese word (simplified column; the
+    A "quoted" query is a definition phrase search (whole words, via the FTS
+    index); search() tries the reading of a quoted Latin query before coming here. Otherwise the query matches the Chinese word (simplified column; the
     query is converted to simplified first), the English definitions, and the
     toneless pinyin reading (e.g. "dangan" finds 单干 and 档案). With `taiwan`
     set, the pinyin reading also matches Taiwan (MOE) readings. '*' matches zero
@@ -8560,7 +8559,7 @@ def _search_core(
             _light_decorate(tail)
         return head + tail
 
-    # "Quoted" -> English phrase search only.
+    # "Quoted" -> definition phrase search only.
     if len(query) >= 2 and query.startswith('"') and query.endswith('"'):
         phrase = query[1:-1].strip()
         if not phrase:
@@ -9626,8 +9625,8 @@ def _search_core(
     # Also surface headwords that only the secondary sources or the frequency
     # list have, so a word CEDICT lacks is still findable.
     # The non-exact headword scan already ran above (and found nothing, or the
-    # search would have returned), and the pinyin branches ran too unless
-    # pinyin was explicitly skipped. Tell _source_matches not to repeat them.
+    # search would have returned), and the pinyin branches ran too, or were
+    # skipped on purpose (an English word). Tell _source_matches not to repeat them.
     if part == "primary":
         source_rows = []
     else:
@@ -9636,7 +9635,7 @@ def _search_core(
                 query,
                 limit=_cap(20),
                 heads_checked=True,
-                pinyin_checked=not _skip_pinyin,
+                pinyin_checked=True,
             )
     # A CEDICT definition match and a source gloss match can be the same word.
     # Keep the CEDICT row, and append only genuinely source-only words.
@@ -9777,24 +9776,33 @@ def search(
     limit: int = 50,
     taiwan: bool = False,
     part: str = "all",
-    _skip_pinyin: bool = False,
     hydrate: int | None = None,
+    _pinyin_first: bool = False,
 ) -> tuple[list[dict], bool]:
     """Search the dictionary, adding the Latin headword/reading matches.
+
+    Latin text is tried as an English word first (english_first), then as pinyin, then in every definition.
+    Quotes turn the first two around: `"side"` is the reading sì dé. A quoted query with no such reading
+    is a definition phrase search.
 
     The core search finds headwords, readings and definitions. For an unquoted
     Latin query, rows whose headword or reading contains the query as Latin
     text (``word`` finds ``word姐``) are added after the definition matches and
-    before the reference matches (relevance.tier_order). Quoted queries stay
+    before the reference matches (relevance.tier_order). Quoted phrases stay
     definition-only. `part="secondary"` never prepends them, so
     the primary and secondary halves still merge into the same list.
     """
+    inner = quoted_latin(query)
+    if inner is not None:
+        entries, pinyin_match = search(inner, limit, taiwan, part=part, hydrate=hydrate, _pinyin_first=True)
+        if pinyin_match and entries:
+            return entries, True
     entries, pinyin_match = _search_core(
         query,
         limit,
         taiwan,
         part=part,
-        _skip_pinyin=_skip_pinyin,
+        _skip_pinyin=not _pinyin_first and english_first(query),
         hydrate=hydrate,
     )
     text = query.strip()
@@ -9844,51 +9852,50 @@ def search(
     return entries, pinyin_match
 
 
-# Trim set for English-word tokens; must match scripts/generate-indexes-optimizations/import_english_words.py.
-_ENGLISH_WORD_STRIP = " \t\r\n!\"#$%&'()*+,-./:;<=>?@[\\]^_`{|}~“”‘’「」【】《》…·—–~"
+def quoted_latin(query: str) -> str | None:
+    """The text inside the quotes of a quoted Latin query (`"side"`), else None.
 
-
-def has_english_match(phrase: str) -> bool:
-    """True when the quoted English-search hint applies to `phrase`.
-
-    The hint is shown only when the query is a whole word from the definitions
-    (scripts/generate-indexes-optimizations/import_english_words.py builds the word list), or when it names one
-    of the app's section labels - never for an arbitrary substring of a
-    definition.
+    Quotes ask for the pinyin reading of a word that is also English. Quoted Chinese is a different
+    thing, a definition phrase search, and returns None here.
     """
-    phrase = phrase.strip()
-    extra = _extra_label_entries(phrase, 1)
-    if extra is not None:
-        return bool(extra)
-    tokens = []
-    for token in phrase.split():
-        word = token.strip(_ENGLISH_WORD_STRIP).lower()
-        if word:
-            tokens.append(word)
-    if not tokens:
+    text = (query or "").strip()
+    if len(text) < 2 or not (text.startswith('"') and text.endswith('"')):
+        return None
+    inner = text[1:-1].strip()
+    return inner if relevance.is_latin_query(inner) else None
+
+
+def english_first(query: str) -> bool:
+    """True when a plain query is an English word, which is searched before its pinyin reading.
+
+    It is one when a CC-CEDICT word is defined as exactly that ("side", "long", "to die" for "die"); the list
+    is built by scripts/generate-indexes-optimizations/import_english_words.py. Appearing somewhere inside a
+    definition is not enough: names there would make nearly every syllable ("shi", "wo") English.
+    Without the list (not built, or an older file) every query tries pinyin first.
+    """
+    word = " ".join((query or "").lower().split())
+    if not word or not ENGLISH_WORDS_DB_PATH.exists():
         return False
-    if not ENGLISH_WORDS_DB_PATH.exists():
-        # Fall back to the word-based FTS check before the word DB is built.
-        connection = connect()
-        try:
-            hit = connection.execute(
-                "SELECT 1 FROM entries_fts WHERE entries_fts MATCH ? LIMIT 1",
-                ('"' + phrase.replace('"', '""') + '"',),
-            ).fetchone()
-        finally:
-            connection.close()
-        return bool(hit)
     connection = _connect(ENGLISH_WORDS_DB_PATH)
     try:
-        for word in tokens:
-            hit = connection.execute(
-                "SELECT 1 FROM words WHERE word = ? LIMIT 1", (word,)
-            ).fetchone()
-            if not hit:
-                return False
+        return connection.execute("SELECT 1 FROM whole_words WHERE word = ?", (word,)).fetchone() is not None
+    except sqlite3.OperationalError:
+        return False
     finally:
         connection.close()
-    return True
+
+
+def other_search_matches(query: str, pinyin_match: bool, taiwan: bool = False) -> bool:
+    """True when the query is both an English word and a reading, so the page can offer the other search.
+
+    `pinyin_match` says which of the two this search showed.
+    """
+    inner = quoted_latin(query)
+    if pinyin_match:
+        return inner is not None and english_first(inner)
+    if inner is not None or not english_first(query):
+        return False
+    return _search_core(query, 25, taiwan, part="primary", hydrate=0)[1]
 
 
 # Hot files first: the page-cache warm-up stops when it reaches its byte budget,

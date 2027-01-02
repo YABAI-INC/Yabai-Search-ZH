@@ -6,6 +6,7 @@ markup and source hooks that the recent UI changes rely on.
 
 from __future__ import annotations
 
+import re
 import shutil
 import subprocess
 from pathlib import Path
@@ -296,6 +297,17 @@ def test_frontend_resets_dictionaries_and_forces_compact_mode():
     assert "FALLBACK_LANG_ORDER" not in js
 
 
+def test_book_button_replaces_the_language_menu():
+    """No language menu; a book button opens the dictionaries, hidden until Custom Dictionaries is on."""
+    html = (ROOT / "yabai_search/templates/index.html").read_text(encoding="utf-8")
+    assert "lang-menu" not in html and "dictionaries-toggle" not in html
+    assert re.search(r'class="dict-button-wrap"[^>]*hidden>', html)
+    assert '<div class="options dictionaries" hidden>' in html
+    assert 'class="dict-lang-toggle"' in html
+    js = (ROOT / "yabai_search/static/app.js").read_text(encoding="utf-8")
+    assert "dictButtonWrap.hidden = !state.customDicts;" in js
+
+
 def test_dictionaries_declared_as_merged_share_one_block():
     """國語辭典簡編本 and the revised dictionary share one block, concise first.
 
@@ -451,7 +463,6 @@ def test_search_url_carries_selected_dictionaries():
     assert "&dicts=${encodeURIComponent(dictsParam)}" in js
     assert "function rerunSearch()" in js
     assert "rerunSearch(); // the effective selected dictionaries just changed" in js
-    assert "rerunSearch(); // the server picks the preview dictionary and the categories" in js
 
 
 def test_selected_dictionaries_keep_the_drag_order():
@@ -892,7 +903,7 @@ def test_a_parsed_word_clicked_early_is_not_replaced_by_the_first_word():
 def test_bottom_separator_is_inert_while_nothing_is_displayed():
     """The footer line glows only once a result is painted, and clearing the results switches it off again."""
     js = (ROOT / "yabai_search/static/app.js").read_text(encoding="utf-8")
-    clear = js[js.index("function clearResults() {") : js.index("// Show the pinyin hint")]
+    clear = js[js.index("function clearResults() {") : js.index("// A query that is both an English word")]
     assert "updateFooterSeparator(-1)" in clear
     update = js[js.index("function updateFooterSeparator(tier) {") : js.index("// Build the results list")]
     assert 'footerSeparator.dataset.ready = "1"' in update and "delete footerSeparator.dataset.ready" in update

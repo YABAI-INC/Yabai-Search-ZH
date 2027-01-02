@@ -410,35 +410,11 @@ body:has(.search-panel.pulled:not(.docked)) .menu-toggle-wrap {
         visibility 0s linear 180ms;
 }
 
-/* While the language menu is open, stop the pulled panel's scroller from
-   clipping the menu; it extends below the short, collapsed panel. The panel is
-   lifted above the pull-out handle, so mask the bottom border under the tab
-   again to keep the two surfaces attached. */
-.search-panel.pulled:has(.lang-menu:not([hidden])) {
-    overflow: visible;
-    /* Also lift the panel above the pull-out handle, so the menu is not
-       covered by it. */
-    z-index: 33;
-}
-
-.search-panel.pulled:not(.docked):has(.lang-menu:not([hidden]))::after {
-    content: "";
-    position: absolute;
-    bottom: -1px;
-    left: 50%;
-    width: 3.5rem;
-    height: 1px;
-    background: var(--surface-bg);
-    transform: translateX(-50%);
-    pointer-events: none;
-}
-
-/* The search row sits inset and flush inside the panel. The normal (not
-   popped-out) bar and the docked pop-up both use the taller row. */
+/* The search row sits inset and flush inside the panel: one compact size in the page and in the popped-out bar. */
 .search-panel form {
     box-sizing: border-box;
-    min-height: 3.9rem;
-    padding: .1rem .35rem;
+    min-height: 2.7rem;
+    padding: 0 .35rem;
     transition: min-height 180ms ease;
 }
 
@@ -448,58 +424,30 @@ body:has(.search-panel.pulled:not(.docked)) .menu-toggle-wrap {
     background: transparent;
     /* Form controls do not inherit text colour by default. */
     color: inherit;
-    font-size: 1.4rem;
-    padding: .38rem .6rem;
+    font-size: 1.25rem;
+    padding: .16rem .6rem;
     transition: font-size 180ms ease, padding 180ms ease, border-color .3s ease;
-}
-
-/* Larger controls to match the taller search row. The icon button keeps its
-   square size and no extra padding. */
-.search-panel .lang-button {
-    font-size: 1.2rem;
-    padding-top: .45rem;
-    padding-bottom: .45rem;
 }
 
 .search-panel .search-button {
     font-size: 1.2rem;
+    height: 2em;
 }
 
 .search-panel .clear-button {
     font-size: 1.5rem;
 }
 
-/* While the popped-out bar is stuck to the top edge, the row returns to the
-   compact size. */
-.search-panel.pulled:not(.docked) form {
-    min-height: 2.7rem;
-}
-
-.search-panel.pulled:not(.docked) input {
-    font-size: 1.45rem;
-    padding: .24rem .55rem;
-}
-
-.search-panel.pulled:not(.docked) .lang-button,
 .search-panel.pulled:not(.docked) .mobile-search-options-toggle {
     font-size: 1.3rem;
     padding-top: .2rem;
     padding-bottom: .2rem;
 }
 
-.search-panel.pulled:not(.docked) .search-button {
-    font-size: 1.45rem;
-}
-
-.search-panel.pulled:not(.docked) .clear-button {
-    font-size: 1.6rem;
-}
-
 /* Briefly applied when the panel opens so the row switches straight to the
    stuck size instead of animating from the normal tall size. */
 .search-panel.no-row-transition form,
 .search-panel.no-row-transition input,
-.search-panel.no-row-transition .lang-button,
 .search-panel.no-row-transition .search-button,
 .search-panel.no-row-transition .clear-button {
     transition: none;
@@ -509,19 +457,21 @@ body:has(.search-panel.pulled:not(.docked)) .menu-toggle-wrap {
     color: color-mix(in srgb, currentColor 55%, transparent);
 }
 
-/* Search-language dropdown, to the left of the input. The button shows the
-   short code ("EN"); the menu lists the long labels. */
-.lang-select {
+/* The open-book button left of the input: opens the dictionaries section while Custom Dictionaries is on. */
+.dict-button-wrap {
     position: relative;
     display: flex;
     align-items: center;
     margin-right: .5rem;
-    /* Never squeeze the language button - the caret must stay on one line. */
     flex: none;
 }
 
-/* A little gray separator between the language menu and the input. */
-.lang-select::after {
+.dict-button-wrap[hidden] {
+    display: none;
+}
+
+/* A little gray separator between the button and the input. */
+.dict-button-wrap::after {
     content: "";
     position: absolute;
     top: 50%;
@@ -532,38 +482,27 @@ body:has(.search-panel.pulled:not(.docked)) .menu-toggle-wrap {
     background: var(--border);
 }
 
-.lang-button {
+.dict-button {
     display: inline-flex;
-    align-items: center;
-    padding: .2rem .6rem;
+    padding: 0 .6rem;
     border: none;
     background: none;
-    font: inherit;
-    font-size: 1.1rem;
-    font-weight: 600;
     color: var(--control);
     cursor: pointer;
-    /* Keep "EN" and its caret on a single line instead of wrapping. */
-    white-space: nowrap;
-    transition: color .15s ease, font-size 180ms ease, padding 180ms ease;
+    transition: color .15s ease;
 }
 
-.lang-button::after {
-    content: " ▾";
-    font-size: 1rem;
-    line-height: 1;
+.dict-button svg {
+    width: 1.5rem;
+    height: 1.5rem;
 }
 
-.lang-button:hover {
+.dict-button:hover,
+.dict-button[aria-expanded="true"] {
     color: var(--accent);
 }
 
-/* Keep the yellow while the language menu is open, until it is closed. */
-.lang-button[aria-expanded="true"] {
-    color: var(--accent);
-}
-
-/* Compact Search Options toggle, shown beside the language code on phones. */
+/* Compact Search Options toggle, shown at the left of the search box on phones. */
 .mobile-search-options-toggle {
     display: none;
     flex: none;
@@ -602,40 +541,6 @@ body:has(.search-panel.pulled:not(.docked)) .menu-toggle-wrap {
 .mobile-search-options-toggle[aria-expanded="true"] .mobile-options-arrow {
     transform: rotate(180deg);
 }
-
-.lang-menu {
-    position: absolute;
-    top: 100%;
-    left: 0;
-    z-index: 20;
-    margin: .25rem 0 0;
-    padding: .25rem 0;
-    list-style: none;
-    min-width: 11rem;
-    /* The menu drops out of the dark panel, so it uses the same surface. */
-    background: var(--surface-bg);
-    border: 1px solid var(--border);
-    border-radius: .35rem;
-    box-shadow: 0 2px 8px rgba(0, 0, 0, .3);
-}
-
-.lang-menu li {
-    padding: .35rem .75rem;
-    font-size: 1rem;
-    color: var(--control);
-    white-space: nowrap;
-    cursor: pointer;
-}
-
-.lang-menu li:hover {
-    background: #2a2630;
-}
-
-.lang-menu li[aria-selected="true"] {
-    color: var(--accent);
-    font-weight: 600;
-}
-
 /* Display option switches under the search bar. They wrap onto another line
    when there isn't room (e.g. on a narrow phone screen). */
 .toggles {
@@ -668,23 +573,22 @@ body:has(.search-panel.pulled:not(.docked)) .menu-toggle-wrap {
     container-type: inline-size;
 }
 
-/* Both disclosure rows are centered. */
-.options-toggle.search-options-toggle,
-.options-toggle.dictionaries-toggle {
+/* The disclosure row is centered. */
+.options-toggle.search-options-toggle {
     text-align: center;
 }
 
-/* Both disclosure labels turn yellow on hover. */
+/* The disclosure label turns yellow on hover. */
 .options-toggle:hover {
     color: var(--accent);
 }
 
 /* The toggle is a text control, not a button - reset the generic button look.
-   Kept compact so the collapsed "Search options" / "Dictionaries" rows are slim. */
+   Kept compact so the collapsed "Search Options" row is slim. */
 .options-toggle {
     display: block;
     width: 100%;
-    padding: .45rem .75rem;
+    padding: .26rem .75rem;
     border: none;
     background: none;
     font: inherit;
@@ -720,7 +624,7 @@ body:has(.search-panel.pulled:not(.docked)) .menu-toggle-wrap {
    height animations do not fight each other. */
 .options.accordion-instant .options-collapse,
 .options.accordion-instant .toggles,
-.options.accordion-instant .dict-body,
+.options.accordion-instant .dict-section,
 .options.accordion-instant .option-rows {
     transition: none;
 }
@@ -2129,13 +2033,6 @@ html.theme-light .defs {
     box-sizing: border-box;
     /* Top padding gives the English column title some breathing room. */
     padding: .5rem .75rem .75rem;
-    opacity: 0; /* hidden while collapsed, like the Search options switches */
-    transition: opacity 100ms ease;
-}
-
-.options.open .dict-body {
-    opacity: 1;
-    transition-delay: 90ms;
 }
 
 .dict-columns {
@@ -2174,6 +2071,21 @@ html.theme-light .defs {
     font-weight: 600;
     color: var(--control);
     cursor: pointer;
+}
+
+/* A language's own checkbox: a plain one, so the half-checked state (some of its dictionaries) is visible. */
+.dict-column input.dict-lang-toggle {
+    appearance: auto;
+    -webkit-appearance: auto;
+    width: 1.05rem;
+    height: 1.05rem;
+    margin: 0 .15rem 0 0;
+    background: none;
+    accent-color: var(--accent);
+}
+
+.dict-column input.dict-lang-toggle::before {
+    content: none;
 }
 
 /* Separator under each language title, above its dictionary list. The equal
@@ -2353,18 +2265,66 @@ html.theme-light .defs {
     color: var(--tone1);
 }
 
-/* Check Storage sits at the far left of the Dictionaries header, shown only
-   while the dictionaries panel is open. */
+/* The line above the languages: Check Storage on the left, Compact / Detailed on the right. */
 .dictionaries-header {
-    position: relative;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: .5rem;
+    padding: .45rem .75rem 0;
+}
+
+/* The section opens as one piece, to its real height: a grid row growing from 0fr to 1fr. (A max-height far above
+   the real height ends early when opening and starts late when closing.) Closed it takes no room at all, so its
+   top line is inside too. */
+.options.dictionaries {
+    border-top: none;
+}
+
+.options.dictionaries .options-collapse {
+    display: grid;
+    grid-template-rows: 0fr;
+    grid-template-columns: minmax(0, 1fr);
+    max-height: none;
+    visibility: hidden;
+    transition: grid-template-rows 200ms ease, visibility 0s linear 200ms;
+}
+
+.options.dictionaries.open .options-collapse {
+    grid-template-rows: 1fr;
+    visibility: visible;
+    /* On phones the open section can scroll; that waits for the end, so no scroll bar flashes while it opens. */
+    transition: grid-template-rows 200ms ease, visibility 0s, overflow 0s linear 200ms;
+    transition-behavior: allow-discrete;
+}
+
+/* Switching from Search Options animates the whole search panel instead (app.js switchOptionPanel), which needs
+   this section at its final height at once. */
+.options.dictionaries.accordion-instant .options-collapse,
+.options.dictionaries.accordion-instant .dict-section {
+    transition: none;
+}
+
+/* Full height from the start, cut off by the growing row's box. Stretched to the row instead, it is shorter than
+   the box until the end (a row below 1fr takes only that share of it), which shows as an empty strip. */
+.dict-section {
+    align-self: start;
+    overflow: hidden;
+    opacity: 0;
+    transition: opacity 200ms ease;
+}
+
+.dict-section::before {
+    content: "";
+    display: block;
+    border-top: 1px solid var(--options-divider);
+}
+
+.options.open .dict-section {
+    opacity: 1;
 }
 
 .dict-storage-link {
-    display: none;
-    position: absolute;
-    left: .75rem;
-    top: 50%;
-    transform: translateY(-50%);
     padding: 0;
     border: none;
     background: none;
@@ -2375,28 +2335,15 @@ html.theme-light .defs {
     cursor: pointer;
 }
 
-.options.open .dict-storage-link {
-    display: inline-flex;
-}
-
 .dict-storage-link:hover {
     color: var(--accent);
 }
 
-/* Compact / Detailed switch on the right of the Dictionaries header. */
 .dict-mode {
-    display: none;
-    position: absolute;
-    right: .75rem;
-    top: 50%;
-    transform: translateY(-50%);
+    display: flex;
     align-items: center;
     gap: .25rem;
     font-size: .85rem;
-}
-
-.options.open .dict-mode {
-    display: flex;
 }
 
 .dict-mode-option {
@@ -2477,69 +2424,6 @@ html.theme-light .defs {
 .dict-mode-info:focus-visible .dict-mode-help,
 .dict-mode-info.open .dict-mode-help {
     display: block;
-}
-
-/* On narrow phones the mode switch would run into the centered Dictionaries
-   label. Stack "Compact /" above "Detailed i" on the right so the label can
-   stay in the middle. */
-@media (max-width: 480px) {
-    /* While the panel is open, keep the three header parts on one row with a
-       balanced grid so the Dictionaries label stays in the middle. The
-       Compact/Detailed switch stacks "Compact /" above "Detailed i". */
-    .options.open .dictionaries-header {
-        display: grid;
-        grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
-        /* Align the labels with the top line ("Compact /") instead of
-           centering them between the two lines of the mode switch. */
-        align-items: start;
-        gap: .15rem .5rem;
-        padding: .15rem .75rem .5rem;
-    }
-
-    .options.open .dict-mode {
-        position: static;
-        grid-column: 3;
-        grid-row: 1;
-        justify-self: end;
-        transform: none;
-        flex-direction: column;
-        align-items: flex-end;
-        gap: .1rem;
-    }
-
-    .options.open .dict-storage-link {
-        position: static;
-        grid-column: 1;
-        grid-row: 1;
-        transform: none;
-        justify-self: start;
-        /* Let a very narrow screen wrap "Check Storage" instead of running
-           into the centered Dictionaries label. */
-        min-width: 0;
-        white-space: normal;
-        overflow-wrap: anywhere;
-    }
-
-    .options.open .dictionaries-toggle {
-        grid-column: 2;
-        grid-row: 1;
-        width: auto;
-        justify-self: center;
-        padding: .1rem .5rem;
-    }
-
-    .dict-body {
-        padding-top: 0;
-    }
-
-    .dict-column-head .dict-name {
-        padding-top: .1rem;
-    }
-
-    .dict-storage-link {
-        top: .45rem;
-        transform: none;
-    }
 }
 
 /* Drag handle, shown on the left of a dictionary row while it is hovered.
@@ -4107,10 +3991,6 @@ html.theme-light .quick-pair .quick-square:hover {
     box-shadow: inset 0 0 0 1px #888888;
 }
 
-html.theme-light .lang-menu li:hover {
-    background: #e8e8e8;
-}
-
 html.theme-light .quick-square[data-region] {
     filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.35));
 }
@@ -4294,13 +4174,16 @@ html.initial-search-pending .results-timing {
     }
 
     /* Replace the full-width Search Options row with a compact gear beside
-       the language code. */
+       the search box. */
     .options-toggle.search-options-toggle {
         display: none;
     }
 
     .mobile-search-options-toggle {
         display: inline-flex;
+    }
+
+    .dict-button-wrap:not([hidden]) + .mobile-search-options-toggle {
         margin-left: -.4rem;
         padding-left: 0;
     }
@@ -4339,37 +4222,11 @@ html.initial-search-pending .results-timing {
         border-right: none;
     }
 
-    /* Trim the row's vertical padding a little, so the bar hugs the text
-       instead of leaving a wide band above and below it. */
-    .search-panel form {
-        min-height: 3.7rem;
-    }
-
-    .search-panel .search-button {
-        height: 2.1em;
-    }
-
-    .lang-select {
+    .dict-button-wrap {
         margin-right: 0;
     }
 
-    /* In the compact stuck-to-top panel, keep the Dictionaries dropdown out
-       of the way until the gear reveals it. `:not([hidden])` keeps the
-       section off when custom dictionaries are disabled (app.js sets the
-       attribute), since any display rule would otherwise beat [hidden]. */
-    .search-panel.pulled:not(.docked) .options.dictionaries {
-        display: none;
-    }
-
-    .search-panel.pulled:not(.docked).show-dictionaries .options.dictionaries:not([hidden]) {
-        display: block;
-    }
-
-    .lang-select {
-        margin-right: 0;
-    }
-
-    .lang-select::after {
+    .dict-button-wrap::after {
         display: none;
     }
 
@@ -4390,7 +4247,8 @@ html.initial-search-pending .results-timing {
         padding-left: 0;
     }
 
-    .options.open .options-collapse {
+    .options.open .options-collapse,
+    .options.dictionaries.open .options-collapse {
         max-height: 70vh;
         overflow-y: auto;
     }
@@ -4517,13 +4375,12 @@ html.initial-search-pending .results-timing {
 }
 
 
-/* "Search Options" (and "Search Tips" beside it) and the three parts of the Dictionaries header ("Check Storage",
-   "Dictionaries", "Compact / Detailed") always use exactly the same text size and style (maintainer, 2026-12-01),
+/* "Search Options" (and "Search Tips" beside it) and the two parts of the dictionaries header ("Check Storage",
+   "Compact / Detailed") always use exactly the same text size and style (maintainer, 2026-12-01),
    whatever a browser's own button styles are. */
 .options-toggle.search-options-toggle,
 .search-options-toggle .options-label,
 .search-options-header .search-tips-link,
-.dictionaries-header .dictionaries-toggle,
 .dictionaries-header .dict-storage-link,
 .dictionaries-header .dict-mode,
 .dictionaries-header .dict-mode-option,

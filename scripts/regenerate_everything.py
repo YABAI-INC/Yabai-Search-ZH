@@ -58,7 +58,7 @@ STEPS: list[Step] = [
     Step("head_grams", "build_head_grams.py", "character-gram index of every headword (exact negative filter)", [OUT / "head_grams.sqlite"]),
     Step("source_gloss", "build_source_gloss.py", "the gloss text of every source, for definition search", [OUT / "source_gloss.sqlite"]),
     Step("sense_counts", "build_sense_counts.py", "CEDICT senses per (word, reading): what ranks a word's readings", [OUT / "sense_counts.sqlite"]),
-    Step("english_words", "import_english_words.py", "every English word in the definitions (the 'search the English word' hint)", [OUT / "english_words.sqlite"]),
+    Step("english_words", "import_english_words.py", "the English words searched before their pinyin reading ('side')", [OUT / "english_words.sqlite"]),
     Step("gram_words", "import_gram_words.py", "gram index of headwords (exact negative filter)", [OUT / "gram_words.sqlite"]),
     Step("definition_grams", "import_definition_grams.py", "gram index of definitions (exact negative filter)", [OUT / "definition_grams.sqlite"]),
     Step("main_readings", "build_main_readings.py", "the fixed main reading and Taiwan reading of every headword", [OUT / "main_readings.sqlite"]),
@@ -143,7 +143,7 @@ def probe(names: list[str]) -> dict[str, dict[str, str]]:
         "sense_counts": lambda: app_check("_sense_counts_ok"),
         "english_words": lambda: newer_than(
             [gen / "english_words.sqlite"],
-            [db.DB_PATH, db.MOE_DB_PATH, db.WIKTIONARY_DB_PATH, GEN / "import_english_words.py"],
+            [db.DB_PATH, GEN / "import_english_words.py"],
         ),
         "gram_words": lambda: app_check("_gram_words_version_ok"),
         "definition_grams": definition_grams,

@@ -686,17 +686,14 @@ function senseSections(style, senses, anchor = "") {
 const lookupUrlsChar = new Map(
     dictToggles.filter((toggle) => toggle.dataset.lookupUrlChar).map((toggle) => [toggle.dataset.anchor, toggle.dataset.lookupUrlChar]),
 );
-// The whole "Dictionaries" disclosure, shown only when "Custom dictionaries" is on.
+// The dictionaries section, and the book button left of the search box that opens it. Both are there only while
+// "Custom Dictionaries" is on.
 const dictPanel = document.querySelector(".options.dictionaries");
-
-// Search-language dropdown (left of the search box): EN / ZH / TW.
-const langSelect = document.querySelector(".lang-select");
-const langButton = langSelect.querySelector(".lang-button");
-const langMenu = langSelect.querySelector(".lang-menu");
-// Default dictionaries per language (from default_config.py).
-const langDefaults = JSON.parse(langSelect.dataset.defaults || "{}");
+const dictButtonWrap = document.querySelector(".dict-button-wrap");
+// Default dictionaries per language code (from default_config.py).
+const langDefaults = JSON.parse(dictButtonWrap.dataset.defaults || "{}");
 // Display defaults (from default_config.py): the values below are only a fallback.
-const settingsDefaults = JSON.parse(langSelect.dataset.settings || "{}");
+const settingsDefaults = JSON.parse(dictButtonWrap.dataset.settings || "{}");
 const defaultSetting = (name, fallback) => (name in settingsDefaults ? settingsDefaults[name] : fallback);
 // A saved "true"/"false" wins; anything else means the default.
 const savedBool = (key, fallback) => {
@@ -729,8 +726,8 @@ function saveDictOrder() {
 // Display options. script: "simplified" | "traditional"; toneColoring: on/off;
 // phonetic: "pinyin" | "zhuyin"; taiwan: use the Taiwan reading when listed;
 // customDicts: show the Dictionaries picker; dicts: the selected dictionaries;
-// compact: one definition per language, by dictionary order; lang: the selected
-// search language (EN / ZH / TW / JP).
+// compact: one definition per language, by dictionary order; lang: the language
+// shown first (EN / ZH / TW / JP), which follows from the dictionaries (syncLang).
 const state = {
     script: defaultSetting("script", "simplified"),
     toneColoring: defaultSetting("toneColoring", true),
@@ -1608,7 +1605,9 @@ function toZhuyin(syllable) {
     if (["j", "q", "x"].includes(initial) && final.startsWith("u")) {
         final = "ü" + final.slice(1);
     }
-    const body = (ZHUYIN_INITIALS[initial] || "") + (ZHUYIN_FINALS[final] || final);
+    // "er" after an initial is the erhua of "e" (ger = ge + r), not the syllable ㄦ.
+    const written = initial && final === "er" ? ZHUYIN_FINALS.e + ZHUYIN_FINALS.er : ZHUYIN_FINALS[final] || final;
+    const body = (ZHUYIN_INITIALS[initial] || "") + written;
     return body + ZHUYIN_TONES[toneOf(marked) - 1];
 }
 
@@ -2269,33 +2268,47 @@ function clearResults() {
     paginationTop.replaceChildren();
     paginationTop.hidden = true;
     hint.hidden = true;
+    refreshHint = () => {};
     // Nothing is displayed now, so the bottom separator must not keep the last results' colour or glow.
     updateFooterSeparator(-1);
 }
 
-// Show the pinyin hint when the query matched Chinese readings exactly - which
-// is also when English-definition matches are suppressed. Rather than telling the
-// user to add quotes, we offer a link that runs that quoted (English) search.
-function updateHint(query, pinyinMatch, englishMatch) {
-    // Shown only when the query matched pinyin exactly AND the English search
-    // would find something; hidden for tone-numbered, wildcard, or
-    // already-quoted queries (they'd end up double-quoted).
-    if (pinyinMatch && englishMatch && !/[0-9*"]/.test(query)) {
-        const quoted = `"${query.trim()}"`;
-        hint.replaceChildren("Matching Chinese pinyin, search the English word ");
-        const link = document.createElement("a");
-        // A real href (so it can be opened/copied) plus JS to search in place.
-        link.href = `?q=${encodeURIComponent(quoted)}`;
-        link.textContent = quoted; // only the quoted word itself is the link
-        link.addEventListener("click", (event) => {
-            event.preventDefault();
-            performSearch(quoted);
-        });
-        hint.append(link);
-        hint.hidden = false;
-    } else {
-        hint.hidden = true;
-    }
+// A query that is both an English word and a pinyin reading shows one of the two; offer a link to the
+// other. English comes first, and quotes ask for the pinyin.
+let refreshHint = () => {}; // draws the hint again after a Pinyin/Zhuyin switch
+
+// Typed pinyin without tones as bopomofo ("tiger" -> ㄊㄧㄍㄜㄦ), without the neutral-tone dot, which would claim
+// a tone nobody typed. Text that is not made of whole syllables (the start of a reading, "hous") stays as typed.
+function typedZhuyin(word) {
+    const syllables = pinyinSyllables(word);
+    return syllables.length && syllables.every((syllable) => isPinyinSyllable(syllable))
+        ? syllables.map((syllable) => toZhuyin(syllable).replace("˙", "")).join("")
+        : word;
+}
+
+function updateHint(query, pinyinMatch, bothMatch) {
+    refreshHint = () => updateHint(query, pinyinMatch, bothMatch);
+    hint.hidden = !bothMatch;
+    if (!bothMatch) return;
+    const word = query.trim().replace(/^"|"$/g, "").trim();
+    const other = pinyinMatch ? word : `"${word}"`;
+    const link = document.createElement("a");
+    // A real href (so it can be opened/copied) plus JS to search in place.
+    link.href = `?q=${encodeURIComponent(other)}`;
+    // Only the query itself is the link. It shows the chosen phonetic system; the search keeps the typed letters.
+    const zhuyin = state.phonetic === "zhuyin";
+    link.textContent = zhuyin && !pinyinMatch ? `"${typedZhuyin(word)}"` : other;
+    const system = zhuyin ? "zhuyin" : "pinyin";
+    link.addEventListener("click", (event) => {
+        event.preventDefault();
+        performSearch(other);
+    });
+    hint.replaceChildren(
+        pinyinMatch
+            ? `Matching Chinese ${system}, search the English word `
+            : `Matching English word, search the Chinese ${system} `,
+        link
+    );
 }
 
 // The body of one dictionary's definitions: numbered senses and the classifier
@@ -2755,6 +2768,25 @@ function initialDictSelection(entry) {
 const LANG_GROUP = Object.fromEntries(
     Object.entries(langDefaults).map(([code, anchors]) => [code, anchorLang.get(anchors[0])]),
 );
+
+// The language whose definitions come first: the first language, in the panel's order, with a selected dictionary.
+// Without custom dictionaries it is the default one.
+function syncLang() {
+    const fallback = defaultSetting("lang", "EN");
+    const selected = new Set([...state.dicts].map((anchor) => anchorLang.get(anchor)));
+    state.lang =
+        (state.customDicts && Object.keys(LANG_GROUP).find((code) => selected.has(LANG_GROUP[code]))) || fallback;
+}
+
+// The language menu is gone. A language other than the default one, saved by it or in an old link, becomes
+// custom dictionaries with that language's dictionaries, so nobody is stuck in a language or loses it.
+function adoptLanguage(code) {
+    if (state.customDicts || code === defaultSetting("lang", "EN") || !(code in langDefaults)) return false;
+    state.customDicts = true;
+    state.compact = true;
+    state.dicts = expandMergedSelection(defaultDictsForLanguage(code));
+    return true;
+}
 
 function selectedLangGroup() {
     return LANG_GROUP[state.lang] || "english";
@@ -5816,7 +5848,7 @@ function pageFromUrl() {
 function collapseOptionPanels() {
     for (const panel of document.querySelectorAll(".options.open")) {
         panel.classList.remove("open");
-        const toggle = panel.querySelector(".options-toggle");
+        const toggle = panelToggle(panel);
         if (!toggle) continue;
         toggle.setAttribute("aria-expanded", "false");
         if (toggle.getAttribute("aria-controls") === "search-options") {
@@ -5826,8 +5858,7 @@ function collapseOptionPanels() {
         }
         try {
             const key =
-                "yabai-search-panel-" +
-                (toggle.getAttribute("aria-controls") || "");
+                "yabai-search-panel-" + panelId(panel);
             localStorage.setItem(key, "false");
         } catch (error) {
             // localStorage unavailable - nothing to save.
@@ -6011,18 +6042,17 @@ function loadPrefs() {
         // The Compact/Detailed switch is inside the custom dictionary panel,
         // so without custom dictionaries the app always uses compact mode.
         if (!state.customDicts) state.compact = true;
-        state.lang = localStorage.getItem("yabai-search-lang") || defaultSetting("lang", "EN");
         loadDictOrder();
         const stored = JSON.parse(localStorage.getItem("yabai-search-dicts") || "null");
-        // Without custom dictionaries, ignore saved choices and use the
-        // language's defaults (EN -> every English dictionary). A custom order
-        // belongs to
-        // the custom setup, so drop it too.
-        state.dicts = expandMergedSelection(
-            stored === null || !state.customDicts
-                ? defaultDictsForLanguage(state.lang)
-                : new Set(stored),
-        );
+        // Without custom dictionaries, ignore saved choices and use the defaults (every English dictionary).
+        // A custom order belongs to the custom setup, so drop it too.
+        if (!adoptLanguage(localStorage.getItem("yabai-search-lang"))) {
+            state.dicts = expandMergedSelection(
+                stored === null || !state.customDicts
+                    ? defaultDictsForLanguage(defaultSetting("lang", "EN"))
+                    : new Set(stored),
+            );
+        }
         if (!state.customDicts) {
             dictOrder = {};
             saveDictOrder();
@@ -6041,7 +6071,6 @@ function loadPrefs() {
     updateQuickToggles();
     syncGroups();
     syncDictPanel();
-    applyLang(state.lang);
 }
 
 // Persist the display preferences. Settings supplied by a developer URL are
@@ -6100,11 +6129,8 @@ function applySettingsFromUrl() {
         changed = true;
     }
     if (params.has("lang")) {
-        const lang = params.get("lang");
-        if (lang) {
-            state.lang = lang;
-            changed = true;
-        }
+        adoptLanguage(params.get("lang"));
+        changed = true;
     }
     if (params.has("dicts")) {
         const anchors = (params.get("dicts") || "")
@@ -6130,7 +6156,7 @@ function applySettingsFromUrl() {
     // visitor's saved dictionary order either.
     settingsFromUrl = changed;
     if (!state.customDicts) {
-        state.dicts = defaultDictsForLanguage(state.lang);
+        state.dicts = defaultDictsForLanguage(defaultSetting("lang", "EN"));
         state.compact = true;
         dictOrder = {};
         if (!settingsFromUrl) saveDictOrder();
@@ -6149,7 +6175,6 @@ function applySettingsFromUrl() {
     updateQuickToggles();
     syncGroups();
     syncDictPanel();
-    applyLang(state.lang);
     updateDictMode();
 }
 
@@ -6222,6 +6247,7 @@ phoneticToggle.addEventListener("change", () => {
     state.phonetic = phoneticToggle.checked ? "zhuyin" : "pinyin";
     savePrefs();
     redraw();
+    refreshHint();
     updateQuickToggles();
 });
 
@@ -7122,14 +7148,12 @@ if (customDictsButton) {
     });
 }
 
-// Show the Dictionaries disclosure only when "Custom dictionaries" is on.
+// Show the book button and the dictionaries section only when "Custom dictionaries" is on.
 function syncDictPanel() {
     dictPanel.hidden = !state.customDicts;
-    // The compact stuck-to-top panel reveals the section with a class, which
-    // would override `hidden`; drop it when the section is turned off.
-    if (!state.customDicts) {
-        dictPanel.closest(".search-panel")?.classList.remove("show-dictionaries");
-    }
+    dictButtonWrap.hidden = !state.customDicts;
+    // Turned off: it starts closed the next time.
+    if (!state.customDicts && dictPanel.classList.contains("open")) applyOptionPanelState(dictPanel, false);
     if (customDictsButton) {
         customDictsButton.setAttribute("aria-pressed", String(state.customDicts));
     }
@@ -7140,10 +7164,37 @@ function groupFor(toggle) {
     return toggle.closest(".dict-column").dataset.lang;
 }
 
+// Bring everything that follows from the selected dictionaries in line: the language shown first, each language's
+// own checkbox (half-checked while only some of its dictionaries are on) and the Compact/Detailed control.
 function syncGroups() {
-    // The language switches were replaced by the Compact/Detailed control.
+    syncLang();
+    for (const box of document.querySelectorAll(".dict-lang-toggle")) {
+        const toggles = [...box.closest(".dict-column").querySelectorAll(".dict-toggle:not(:disabled)")];
+        const on = toggles.filter((toggle) => toggle.checked).length;
+        box.checked = on > 0 && on === toggles.length;
+        box.indeterminate = on > 0 && on < toggles.length;
+        box.disabled = !toggles.length;
+    }
     updateDictMode();
 }
+
+// A language's checkbox switches all of its dictionaries. On the container, so languages added by the visitor
+// (custom_dicts.js) work too.
+document.querySelector(".dict-columns").addEventListener("change", (event) => {
+    const box = event.target.closest(".dict-lang-toggle");
+    if (!box) return;
+    for (const toggle of box.closest(".dict-column").querySelectorAll(".dict-toggle:not(:disabled)")) {
+        toggle.checked = box.checked;
+        if (box.checked) state.dicts.add(toggle.dataset.anchor);
+        else state.dicts.delete(toggle.dataset.anchor);
+    }
+    window.invalidateCustomTermIndex?.();
+    syncGroups();
+    entryDictState.clear();
+    savePrefs();
+    redraw();
+    rerunSearch();
+});
 
 for (const toggle of dictToggles) {
     toggle.addEventListener("change", () => {
@@ -7234,7 +7285,7 @@ for (const column of document.querySelectorAll(".dict-column")) {
     const head = column.querySelector(".dict-column-head");
     if (head) {
         head.addEventListener("click", (event) => {
-            if (event.target.closest(".dict-disclosure, .dict-remove, .dict-add-dict")) return;
+            if (event.target.closest(".dict-disclosure, .dict-remove, .dict-add-dict, .dict-lang-toggle")) return;
             button.click();
         });
     }
@@ -7245,25 +7296,9 @@ narrowDictsQuery.addEventListener("change", (event) => {
     if (event.matches) enforceSingleOpenDictColumn();
 });
 
-// --- search-language dropdown (EN / ZH / TW) ------------------------------
-// Set the chosen language: update the button label and the selected option.
-// (Selection is stored but doesn't change search behaviour yet.)
-function applyLang(value) {
-    state.lang = value;
-    langButton.textContent = value;
-    for (const item of langMenu.querySelectorAll("[role='option']")) {
-        item.setAttribute("aria-selected", String(item.dataset.value === value));
-    }
-}
-
-function setLangOpen(open) {
-    langMenu.hidden = !open;
-    langButton.setAttribute("aria-expanded", String(open));
-}
-
 // The dictionaries a search language uses by default.
 function defaultDictsForLanguage(lang) {
-    return new Set(langDefaults[lang] || langDefaults.EN || []);
+    return new Set(langDefaults[lang] || []);
 }
 
 // Dictionaries shown as one row share one visible checkbox. Selecting any member selects them all, so the
@@ -7275,26 +7310,10 @@ function expandMergedSelection(dicts) {
     return dicts;
 }
 
-// Selecting a search language switches on its default dictionaries and off all
-// the others (see yabai_search/default_config.py).
-function applyDictDefaults(value) {
-    if (!(value in langDefaults)) return;
-    // Start from a clean slate: every dictionary in the new language category,
-    // and compact mode (one definition per language).
-    state.dicts = expandMergedSelection(defaultDictsForLanguage(value));
-    for (const toggle of dictToggles) {
-        toggle.checked = state.dicts.has(toggle.dataset.anchor);
-    }
-    state.compact = true;
-    updateDictMode();
-    syncGroups();
-    entryDictState.clear();
-}
-
 // Reset every dictionary setting: selection, per-entry toggles and the custom
-// drag order. The search language itself stays as the user chose it.
+// drag order.
 function resetDictSettings() {
-    state.dicts = expandMergedSelection(defaultDictsForLanguage(state.lang));
+    state.dicts = expandMergedSelection(defaultDictsForLanguage(defaultSetting("lang", "EN")));
     for (const toggle of dictToggles) {
         toggle.checked = state.dicts.has(toggle.dataset.anchor);
     }
@@ -7309,33 +7328,22 @@ function resetDictSettings() {
     syncGroups();
 }
 
-langButton.addEventListener("click", () => setLangOpen(langMenu.hidden));
-langMenu.addEventListener("click", (event) => {
-    const item = event.target.closest("[role='option']");
-    if (!item) return;
-    applyLang(item.dataset.value);
-    // Every language switch resets the dictionary selection to that language's
-    // defaults (all dictionaries in the category) and turns compact mode on.
-    applyDictDefaults(item.dataset.value);
-    savePrefs();
-    setLangOpen(false);
-    redraw(); // the selected language or default dictionaries may have changed
-    rerunSearch(); // the server picks the preview dictionary and the categories
-});
-// Close the menu when clicking elsewhere, or pressing Escape.
-document.addEventListener("click", (event) => {
-    if (!langSelect.contains(event.target)) setLangOpen(false);
-});
-document.addEventListener("keydown", (event) => {
-    if (event.key === "Escape") setLangOpen(false);
-});
-
 // Collapsible panels ("Search options", "Dictionaries"). Each `.options` element
-// has an `.options-toggle` button; the `.open` class drives the CSS height
+// has a button (panelToggle); the `.open` class drives the CSS height
 // animation. The open/closed choice is remembered per panel.
 const mobileSearchOptionsToggle = document.querySelector(
     ".mobile-search-options-toggle"
 );
+
+// The id a panel's button controls, which also names its saved state.
+function panelId(panel) {
+    return panel.querySelector(".options-collapse").id;
+}
+
+// The button that opens a panel: the book button for the dictionaries, the panel's own header for Search Options.
+function panelToggle(panel) {
+    return panel === dictPanel ? dictButtonWrap.querySelector(".dict-button") : panel.querySelector(".options-toggle");
+}
 
 function isSearchOptionsPanel(panel) {
     return Boolean(panel.querySelector("#search-options"));
@@ -7351,14 +7359,13 @@ function syncMobileSearchOptionsToggle(panel) {
 
 function applyOptionPanelState(panel, open, save = true) {
     panel.classList.toggle("open", open);
-    const toggle = panel.querySelector(".options-toggle");
+    const toggle = panelToggle(panel);
     if (toggle) {
         toggle.setAttribute("aria-expanded", String(open));
         if (save) {
             try {
                 const key =
-                    "yabai-search-panel-" +
-                    (toggle.getAttribute("aria-controls") || "");
+                    "yabai-search-panel-" + panelId(panel);
                 localStorage.setItem(key, String(open));
             } catch (e) {
                 // localStorage unavailable - nothing to save.
@@ -7440,13 +7447,13 @@ function setOptionPanelOpen(panel, open, save = true) {
 }
 
 for (const panel of document.querySelectorAll(".options")) {
-    const toggle = panel.querySelector(".options-toggle");
-    const key = "yabai-search-panel-" + (toggle.getAttribute("aria-controls") || "");
+    const toggle = panelToggle(panel);
+    const key = "yabai-search-panel-" + panelId(panel);
     toggle.addEventListener("click", () => {
         setOptionPanelOpen(panel, !panel.classList.contains("open"));
     });
     try {
-        if (localStorage.getItem(key) === "true") {
+        if (localStorage.getItem(key) === "true" && !panel.hidden) {
             setOptionPanelOpen(panel, true, false);
         } else {
             syncMobileSearchOptionsToggle(panel);
@@ -7463,22 +7470,6 @@ if (mobileSearchOptionsToggle) {
             ?.closest(".options");
         if (!panel) return;
         setOptionPanelOpen(panel, !panel.classList.contains("open"));
-        if (panel.classList.contains("open")) setLangOpen(false);
-        // The gear is the only way to reveal the dictionaries section in the
-        // compact stuck-to-top panel - and only while custom dictionaries are
-        // on, since the section is hidden otherwise. Closing the gear puts it
-        // back out of the way.
-        const searchPanel = panel.closest(".search-panel");
-        if (
-            searchPanel &&
-            searchPanel.classList.contains("pulled") &&
-            !searchPanel.classList.contains("docked")
-        ) {
-            searchPanel.classList.toggle(
-                "show-dictionaries",
-                panel.classList.contains("open") && state.customDicts,
-            );
-        }
     });
     const panel = document.getElementById("search-options")?.closest(".options");
     if (panel) syncMobileSearchOptionsToggle(panel);
@@ -7663,15 +7654,12 @@ function placePulledPanel() {
     searchPanel.style.setProperty("--pulled-width", `${rect.width}px`);
     const top = Math.max(0, rect.top);
     searchPanel.style.top = `${top}px`;
-    const wasDocked = searchPanel.classList.contains("docked");
     const docked = top > 0;
     searchPanel.classList.toggle("docked", docked);
     // While docked in its normal place, keep the reserved space in sync with
     // the panel's current height. When stuck at the top, leave it alone so
     // growing the panel never moves the page.
     if (docked) {
-        // A new stuck session starts with the dictionaries section hidden.
-        if (!wasDocked) searchPanel.classList.remove("show-dictionaries");
         reservePanelSpace();
     }
 }
@@ -7725,8 +7713,7 @@ function setPulled(open) {
             searchPanel.classList.remove(
                 "closing",
                 "pulled",
-                "docked",
-                "show-dictionaries"
+                "docked"
             );
             searchPanel.style.removeProperty("--pulled-left");
             searchPanel.style.removeProperty("--pulled-width");
@@ -8108,6 +8095,8 @@ window.refreshSearch = () => {
 // restore a search from the URL.
 loadPrefs();
 applySettingsFromUrl();
+// Needed for the "+" buttons; the page itself only loads it early when the setting was already saved.
+if (state.customDicts) loadCustomDicts().catch((error) => console.error(error));
 setupDictionaryOrdering();
 // Reserve space so restoring the scroll position does not visibly jump once the
 // results render.

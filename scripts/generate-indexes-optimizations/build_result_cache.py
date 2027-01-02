@@ -38,6 +38,7 @@ os.environ.setdefault("YABAI_SQL_LOG", "0")
 
 # The corpus rank of a word nobody has seen yet: it sorts last.
 _NO_RANK = 10**9
+PINYIN_START_RE = re.compile(r'[a-z]{1,2}|"[a-z]{1,2}"')
 
 
 def queries(chars: int) -> list[tuple[str, int]]:
@@ -95,6 +96,9 @@ def queries(chars: int) -> list[tuple[str, int]]:
                     add(toneless[:size], score)
     finally:
         connection.close()
+    # A start that is also an English word ("a", "he") is searched as English; its pinyin search is the quoted one.
+    for text in [text for text in scored if db.english_first(text)]:
+        add(f'"{text}"', scored[text])
     ranked = sorted(scored, key=lambda text: (scored[text], text))
     return [(text, rank) for rank, text in enumerate(ranked)]
 
@@ -187,12 +191,12 @@ def main() -> None:
         # The one- and two-letter pinyin starts, and the commonest single characters: with every Wikipedia and
         # Baidu title in the index a common character matches over 100,000 rows (5-10 s cold).
         chars = [job for job in jobs if len(job[1]) == 1 and CJK_RE.fullmatch(job[1])][: args.slow_chars * 4 * 2 * 2]
-        jobs = [job for job in jobs if re.fullmatch(r"[a-z]{1,2}", job[1])] + chars
+        jobs = [job for job in jobs if PINYIN_START_RE.fullmatch(job[1])] + chars
     else:
         jobs = jobs[: args.searches]
     # What is about to run, so a long build can be judged from its first lines.
     by_lang: dict[str, int] = {}
-    pinyin_starts = sum(1 for job in jobs if re.fullmatch(r"[a-z]{1,2}", job[1]))
+    pinyin_starts = sum(1 for job in jobs if PINYIN_START_RE.fullmatch(job[1]))
     for job in jobs:
         lang = f"{job[2]}+TW" if job[4] else job[2]  # +TW: with the Taiwan reading toggle
         by_lang[lang] = by_lang.get(lang, 0) + 1

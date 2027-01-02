@@ -357,6 +357,11 @@ def _normal_search_state(
             q, _MAX_NORMAL_RESULTS, taiwan, hydrate=0
         )
     mark("db", at)
+    with pd.stage("other_search"):
+        english_match = db.other_search_matches(q, pinyin_match, taiwan)
+    english = not pinyin_match and db.english_first(q)
+    if pinyin_match:
+        q = db.quoted_latin(q) or q  # the quotes only chose the pinyin search; the ranking needs the reading
     at = time.perf_counter()
     with pd.stage("expand"):
         results = _expand_variants(entries)
@@ -417,7 +422,8 @@ def _normal_search_state(
         mark("filter", at)
         counters["filtered"] = len(results)
     at = time.perf_counter()
-    if pinyin_match:
+    # An English word ("long") does not list the dialect readings spelled the same, only the language names do.
+    if pinyin_match or (english and not db._is_language_query(q)):
         dialect = []
     else:
         with pd.stage("dialect_entries"):
@@ -432,10 +438,6 @@ def _normal_search_state(
         else:
             results = db._merge_unique(expanded, results)
         mark("dialect_merge", at)
-    english_match = False
-    if pinyin_match:
-        with pd.stage("english_hint"):
-            english_match = db.has_english_match(q.strip())
     if selected_dicts:
         at = time.perf_counter()
         with pd.stage("category_rank"):
@@ -1012,6 +1014,8 @@ def api_search(
     `taiwan` lets a pinyin search also match Taiwan (MOE) readings.
     `pinyin_match` is true when the query was an exact Chinese reading - in which
     case `results` holds only those readings, no English-definition matches.
+    `english_match` is true when the query is both an English word and a reading: the
+    results are one of the two (see `pinyin_match`) and the page offers the other.
     A "*" query lists every headword from every source, `ALL_PAGE_SIZE` per page;
     `offset` selects the page and the response's `total` is the full count. Every
     other search returns at most 25 rows per page; tone-insensitive "fuzzy"
@@ -1230,7 +1234,7 @@ def api_search(
                 # dictionary lists without a reading: "ta" showed 他们 and 台湾, and 他 only arrived with
                 # the full answer seconds later. Without the unified table the old preview is kept:
                 # TW -> MOE readings, ZH -> Chinese Wiktionary, CC-CEDICT as the fallback.
-                if anchor != db.BACKBONE_ANCHOR and not quoted and not db.unified_entries_ready():
+                if anchor != db.BACKBONE_ANCHOR and not quoted and not db.english_first(q):
                     with pd.stage("db_search"):
                         entries = db.pinyin_prefix_entries(q, anchor, limit)
                     pinyin_match = bool(entries)
@@ -1252,7 +1256,7 @@ def api_search(
                 results = db.rank_by_category(
                     results,
                     selected_dicts,
-                    q,
+                    (db.quoted_latin(q) or q) if pinyin_match else q,
                     taiwan,
                     definition_search=not pinyin_match,
                 )
@@ -1272,11 +1276,8 @@ def api_search(
             # (query every selected dictionary, keep category 1 tier 1) is not
             # implemented yet.
             fuzzy = []
-            if pinyin_match:
-                with pd.stage("english_hint"):
-                    english_match = db.has_english_match(q.strip())
-            else:
-                english_match = False
+            with pd.stage("other_search"):
+                english_match = db.other_search_matches(q, pinyin_match, taiwan)
         else:
             # The whole ranked list (official rows plus fuzzy tail) is expensive
             # to rebuild; cache it and let every page slice the same list.

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import sqlite3
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
@@ -574,10 +575,25 @@ def test_defaults_include_every_dictionary_in_the_category():
     assert set(DEFAULTS["JP"]) == by_lang["japanese"]
 
 
-def test_has_english_match_checks_definition_words():
-    """The English hint appears only when the phrase exists in a definition."""
-    assert db.has_english_match("country")
-    assert not db.has_english_match("qqzzxxnotaword")
+def test_english_first_needs_a_whole_definition():
+    """An English word is a complete CC-CEDICT definition, not any word inside one, and not a pinyin name."""
+    assert all(db.english_first(word) for word in ("side", "Long", "tiger", "die", "she"))
+    assert not any(db.english_first(word) for word in ("shi", "nihao", "ma", "guanxi", "sichuan", "qqzzxx", ""))
+
+
+def test_english_first_without_the_word_list(monkeypatch, tmp_path):
+    """Without the list, or with a file from before it existed, pinyin is searched first as it used to be."""
+    monkeypatch.setattr(db, "ENGLISH_WORDS_DB_PATH", tmp_path / "missing.sqlite")
+    assert not db.english_first("side")
+    old = tmp_path / "old.sqlite"
+    sqlite3.connect(old).execute("CREATE TABLE words (word TEXT)")
+    monkeypatch.setattr(db, "ENGLISH_WORDS_DB_PATH", old)
+    assert not db.english_first("side")
+
+
+def test_quoted_latin():
+    assert db.quoted_latin(' "side" ') == "side"
+    assert [db.quoted_latin(q) for q in ("side", '"国家"', '""', '"', '"21"')] == [None] * 5
 
 
 @pytest.mark.skipif(
