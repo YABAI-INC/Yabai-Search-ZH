@@ -4770,20 +4770,36 @@ function searchUrl(query, offset) {
 }
 
 // Fetch and parse one search tier. `silent` keeps prefetch out of the debug log.
+// A server with too many searches running answers 503: wait (3 s at most) and ask again. A page fetched
+// ahead (silent) is not worth the wait.
+const BUSY_RETRIES = 5;
+
+async function fetchWhenFree(url, options, retries) {
+    for (let attempt = 0; ; attempt += 1) {
+        const response = await fetch(url, options);
+        if (response.status !== 503 || attempt >= retries) return response;
+        const seconds = Number(response.headers.get("Retry-After")) || 1;
+        await new Promise((resolve) => setTimeout(resolve, Math.min(seconds, 3) * 1000));
+    }
+}
+
 async function fetchSearchPart(
     label,
     requestUrl,
     { priority = "high", silent = false } = {},
 ) {
     const fetchStart = performance.now();
-    const response = await fetch(requestUrl, {
-        priority,
-        headers: { "X-Client-Sent": String(Date.now()) },
-    });
+    const response = await fetchWhenFree(
+        requestUrl,
+        { priority, headers: { "X-Client-Sent": String(Date.now()) } },
+        silent ? 0 : BUSY_RETRIES,
+    );
     if (!silent) {
         recordPhase(`${label} fetch`, fetchStart, { status: response.status });
         recordServerDebug(label, response);
     }
+    // An error is not an empty result: it must not be shown or cached as one.
+    if (!response.ok) throw new Error(`search ${response.status}`);
     const parseStart = performance.now();
     const data = await response.json();
     const lagHeader = response.headers.get("x-yabai-lag");

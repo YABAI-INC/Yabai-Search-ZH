@@ -179,10 +179,24 @@ class WriterGateMiddleware:
 
 
 _inflight = 0
+_searches = 0
 _inflight_lock = threading.Lock()
-# Optional load shedder: when this many searches are already running, answer new
-# ones with 503 + Retry-After instead of queueing them. Off by default (0).
-_ADMISSION_LIMIT = int(os.environ.get("YABAI_ADMISSION", "0") or 0)
+
+
+def _admission_limit() -> int:
+    """How many searches may run at once: YABAI_ADMISSION (0 = no limit), else all but two of the threads.
+
+    An uncached one-letter search can take 20 seconds or more, and a few of them would hold every thread, so
+    that not even a page could load. More searches get 503 + Retry-After: the Worker then asks another host,
+    and the page tries again (app.js fetchSearchPart).
+    """
+    chosen = os.environ.get("YABAI_ADMISSION", "").strip()
+    if chosen:
+        return int(chosen)
+    return max(1, int(os.environ.get("YABAI_THREADS", "") or 8) - 2)  # 8: the default in deploy/run.sh
+
+
+_ADMISSION_LIMIT = _admission_limit()
 
 
 def _served_by() -> str:
@@ -200,7 +214,7 @@ class RequestStampMiddleware:
         self.get_response = get_response
 
     def __call__(self, request):
-        global _inflight
+        global _inflight, _searches
         request.yabai_arrived = time.perf_counter()
         client_sent = request.META.get("HTTP_X_CLIENT_SENT")
         lag_ms = None
@@ -220,11 +234,14 @@ class RequestStampMiddleware:
                 except ValueError:
                     pass
             pd.mark("arrived")
-        if (
-            _ADMISSION_LIMIT > 0
-            and request.path == "/api/search"
-            and _inflight >= _ADMISSION_LIMIT
-        ):
+        is_search = request.path == "/api/search"
+        with _inflight_lock:
+            admitted = not (is_search and 0 < _ADMISSION_LIMIT <= _searches)
+            if admitted:
+                _inflight += 1
+                _searches += is_search
+            seen = _inflight
+        if not admitted:
             headers = {"Retry-After": "1"}
             if lag_ms is not None:
                 headers["X-Yabai-Lag"] = str(lag_ms)
@@ -232,9 +249,6 @@ class RequestStampMiddleware:
             for name, value in headers.items():
                 response[name] = value
             return response
-        with _inflight_lock:
-            _inflight += 1
-            seen = _inflight
         try:
             response = self.get_response(request)
         except BaseException:
@@ -247,6 +261,7 @@ class RequestStampMiddleware:
         finally:
             with _inflight_lock:
                 _inflight -= 1
+                _searches -= is_search
         response["X-Yabai-Inflight"] = str(seen)
         response["X-Served-By"] = _served_by()
         if lag_ms is not None:
